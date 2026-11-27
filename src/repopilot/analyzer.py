@@ -3,6 +3,34 @@ import ast
 from pathlib import Path
 
 
+class _CallVisitor(ast.NodeVisitor):
+    """Collect function calls without entering nested scopes."""
+
+    def __init__(self):
+        self.calls = []
+
+    def visit_Call(self, node: ast.Call):
+        if isinstance(node.func, ast.Name):
+            self.calls.append(node.func.id)
+
+        elif isinstance(node.func, ast.Attribute):
+            self.calls.append(node.func.attr)
+
+        self.generic_visit(node)
+
+    def visit_FunctionDef(self, node: ast.FunctionDef):
+        # Do not enter nested functions.
+        pass
+
+    def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef):
+        # Do not enter nested async functions.
+        pass
+
+    def visit_ClassDef(self, node: ast.ClassDef):
+        # Do not enter nested classes.
+        pass
+
+
 def _analyze_function(
     node: ast.FunctionDef | ast.AsyncFunctionDef
 ) -> dict:
@@ -10,6 +38,11 @@ def _analyze_function(
         arg.arg
         for arg in node.args.args
     ]
+
+    call_visitor = _CallVisitor()
+
+    for statement in node.body:
+        call_visitor.visit(statement)
 
     functions = []
     classes = []
@@ -25,6 +58,7 @@ def _analyze_function(
         "name": node.name,
         "line": node.lineno,
         "parameters": parameters,
+        "calls": call_visitor.calls,
         "functions": functions,
         "classes": classes,
     }

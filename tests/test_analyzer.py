@@ -16,6 +16,7 @@ def test_analyzer_finds_functions(tmp_path):
             "name": "hello",
             "line": 1,
             "parameters": ["name"],
+            "calls": [],
             "functions": [],
             "classes": [],
         }
@@ -42,6 +43,7 @@ def test_analyzer_finds_classes_and_methods(tmp_path):
                     "name": "add",
                     "line": 2,
                     "parameters": ["self", "a", "b"],
+                    "calls": [],
                     "functions": [],
                     "classes": [],
                 }
@@ -69,6 +71,7 @@ def test_analyzer_separates_functions_and_methods(tmp_path):
             "name": "standalone",
             "line": 1,
             "parameters": ["x"],
+            "calls": [],
             "functions": [],
             "classes": [],
         }
@@ -79,6 +82,7 @@ def test_analyzer_separates_functions_and_methods(tmp_path):
             "name": "method",
             "line": 5,
             "parameters": ["self", "y"],
+            "calls": [],
             "functions": [],
             "classes": [],
         }
@@ -102,6 +106,7 @@ def test_analyzer_finds_nested_functions(tmp_path):
         "name": "inner",
         "line": 3,
         "parameters": [],
+        "calls": [],
         "functions": [],
         "classes": [],
     }
@@ -128,6 +133,7 @@ def test_analyzer_finds_nested_classes(tmp_path):
                 "name": "method",
                 "line": 3,
                 "parameters": ["self"],
+                "calls": [],
                 "functions": [],
                 "classes": [],
             }
@@ -157,6 +163,7 @@ def test_analyzer_finds_nested_classes_inside_classes(tmp_path):
                 "name": "method",
                 "line": 3,
                 "parameters": ["self"],
+                "calls": [],
                 "functions": [],
                 "classes": [],
             }
@@ -184,6 +191,7 @@ def test_analyzer_finds_nested_function_inside_method(tmp_path):
             "name": "double",
             "line": 3,
             "parameters": [],
+            "calls": [],
             "functions": [],
             "classes": [],
         }
@@ -205,6 +213,74 @@ def test_analyzer_finds_async_functions(tmp_path):
         "name": "fetch_data",
         "line": 1,
         "parameters": ["url"],
+        "calls": [],
         "functions": [],
         "classes": [],
     }
+
+
+def test_analyzer_finds_function_calls(tmp_path):
+    file_path = tmp_path / "sample.py"
+
+    file_path.write_text(
+        "def calculate(x):\n"
+        "    return x * 2\n"
+        "\n"
+        "def main():\n"
+        "    result = calculate(5)\n"
+        "    print(result)\n",
+        encoding="utf-8",
+    )
+
+    result = analyze_python_file(file_path)
+
+    main_function = result["functions"][1]
+
+    assert main_function["calls"] == [
+        "calculate",
+        "print",
+    ]
+
+
+def test_analyzer_separates_nested_function_calls(tmp_path):
+    file_path = tmp_path / "sample.py"
+
+    file_path.write_text(
+        "def outer():\n"
+        "    def inner():\n"
+        "        print('Hello')\n"
+        "\n"
+        "    inner()\n",
+        encoding="utf-8",
+    )
+
+    result = analyze_python_file(file_path)
+
+    outer = result["functions"][0]
+    inner = outer["functions"][0]
+
+    assert outer["calls"] == ["inner"]
+    assert inner["calls"] == ["print"]
+
+
+def test_analyzer_separates_nested_function_calls_inside_method(tmp_path):
+    file_path = tmp_path / "sample.py"
+
+    file_path.write_text(
+        "class Calculator:\n"
+        "    def calculate(self):\n"
+        "        def double(x):\n"
+        "            return x * 2\n"
+        "\n"
+        "        result = double(5)\n"
+        "        print(result)\n",
+        encoding="utf-8",
+    )
+
+    result = analyze_python_file(file_path)
+
+    method = result["classes"][0]["methods"][0]
+    nested_function = method["functions"][0]
+
+    assert method["calls"] == ["double", "print"]
+    assert nested_function["calls"] == []
