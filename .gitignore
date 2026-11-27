@@ -221,3 +221,9 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+# Environment variables and secrets
+.env.*
+!.env.example
+
+# Local development
+.vscode/
