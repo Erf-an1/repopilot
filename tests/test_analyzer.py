@@ -284,3 +284,56 @@ def test_analyzer_separates_nested_function_calls_inside_method(tmp_path):
 
     assert method["calls"] == ["double", "print"]
     assert nested_function["calls"] == []
+
+
+
+def test_analyzer_finds_regular_imports(tmp_path):
+    file_path = tmp_path / "sample.py"
+
+    file_path.write_text(
+        "import os\n"
+        "import numpy as np\n",
+        encoding="utf-8",
+    )
+
+    result = analyze_python_file(file_path)
+
+    assert result["imports"] == [
+        {
+            "module": "os",
+            "names": ["os"],
+            "line": 1,
+        },
+        {
+            "module": "numpy",
+            "names": ["np"],
+            "line": 2,
+        },
+    ]
+
+
+def test_analyzer_finds_from_imports(tmp_path):
+    file_path = tmp_path / "sample.py"
+
+    file_path.write_text(
+        "from pathlib import Path\n"
+        "from repopilot.analyzer import analyze_python_file as analyze\n",
+        encoding="utf-8",
+    )
+
+    result = analyze_python_file(file_path)
+
+    assert result["imports"] == [
+        {
+            "module": "pathlib",
+            "names": ["Path"],
+            "line": 1,
+        },
+        {
+            "module": "repopilot.analyzer",
+            "names": ["analyze"],
+            "line": 2,
+        },
+    ]
+
+

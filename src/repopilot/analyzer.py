@@ -19,16 +19,41 @@ class _CallVisitor(ast.NodeVisitor):
         self.generic_visit(node)
 
     def visit_FunctionDef(self, node: ast.FunctionDef):
-        # Do not enter nested functions.
         pass
 
     def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef):
-        # Do not enter nested async functions.
         pass
 
     def visit_ClassDef(self, node: ast.ClassDef):
-        # Do not enter nested classes.
         pass
+
+
+def _analyze_import(node: ast.Import | ast.ImportFrom) -> dict:
+    if isinstance(node, ast.Import):
+        module = None
+        names = [
+            alias.asname or alias.name
+            for alias in node.names
+        ]
+
+        if len(node.names) == 1:
+            module = node.names[0].name
+
+        else:
+            module = ", ".join(alias.name for alias in node.names)
+
+    else:
+        module = node.module or ""
+        names = [
+            alias.asname or alias.name
+            for alias in node.names
+        ]
+
+    return {
+        "module": module,
+        "names": names,
+        "line": node.lineno,
+    }
 
 
 def _analyze_function(
@@ -88,17 +113,22 @@ def analyze_python_file(file_path: str | Path) -> dict:
 
     tree = ast.parse(source_code)
 
+    imports = []
     functions = []
     classes = []
 
     for node in tree.body:
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            imports.append(_analyze_import(node))
+
+        elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             functions.append(_analyze_function(node))
 
         elif isinstance(node, ast.ClassDef):
             classes.append(_analyze_class(node))
 
     return {
+        "imports": imports,
         "functions": functions,
         "classes": classes,
     }
