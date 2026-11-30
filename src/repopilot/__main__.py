@@ -17,12 +17,22 @@ def main(args=None):
 
     parsed_args = parser.parse_args(args)
 
-    context = analyze_repository(parsed_args.project_path)
+    print("Analyzing repository...")
+
+    try:
+        context = analyze_repository(parsed_args.project_path)
+
+    except (FileNotFoundError, NotADirectoryError) as error:
+        print(f"Error: {error}")
+        return 1
 
     report = generate_report(context)
 
     print(report)
+    print("Analysis completed successfully.")
+
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
