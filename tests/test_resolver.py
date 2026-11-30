@@ -1,4 +1,3 @@
-
 from repopilot.resolver import resolve_project_imports
 
 
