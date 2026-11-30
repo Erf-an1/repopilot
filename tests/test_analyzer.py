@@ -286,7 +286,6 @@ def test_analyzer_separates_nested_function_calls_inside_method(tmp_path):
     assert nested_function["calls"] == []
 
 
-
 def test_analyzer_finds_regular_imports(tmp_path):
     file_path = tmp_path / "sample.py"
 

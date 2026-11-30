@@ -49,7 +49,6 @@ def build_dependency_graph(
     return graph
 
 
-
 def find_circular_dependencies(
     graph: dict[str, list[str]],
 ) -> list[list[str]]:

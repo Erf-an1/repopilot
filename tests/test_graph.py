@@ -33,7 +33,6 @@ def test_build_dependency_graph(tmp_path):
     }
 
 
-
 def test_graph_removes_duplicate_dependencies(tmp_path):
     (tmp_path / "helpers.py").write_text(
         "def clean(value):\n"
@@ -120,7 +119,6 @@ def test_find_circular_dependencies():
     ]
 
 
-
 def test_find_multiple_circular_dependencies():
     from repopilot.graph import find_circular_dependencies
 
@@ -146,7 +144,6 @@ def test_find_multiple_circular_dependencies():
     }
 
 
-
 def test_find_circular_dependencies_returns_empty_for_acyclic_graph():
     from repopilot.graph import find_circular_dependencies
 
@@ -159,7 +156,6 @@ def test_find_circular_dependencies_returns_empty_for_acyclic_graph():
     result = find_circular_dependencies(graph)
 
     assert result == []
-
 
 
 def test_find_cycle_with_independent_nodes():
@@ -179,7 +175,6 @@ def test_find_cycle_with_independent_nodes():
     assert result[0][0] == result[0][-1]
 
 
-
 def test_find_self_dependency_cycle():
     from repopilot.graph import find_circular_dependencies
 
@@ -191,7 +186,6 @@ def test_find_self_dependency_cycle():
     result = find_circular_dependencies(graph)
 
     assert result == [["main.py", "main.py"]]
-
 
 
 def test_graph_resolves_relative_imports(tmp_path):
@@ -223,7 +217,6 @@ def test_graph_resolves_relative_imports(tmp_path):
     assert result["pkg/__init__.py"] == []
 
 
-
 def test_graph_resolves_dependencies_between_packages(tmp_path):
     from repopilot.graph import build_dependency_graph
 
@@ -253,7 +246,6 @@ def test_graph_resolves_dependencies_between_packages(tmp_path):
         "package_b/helpers.py"
     ]
     assert result["package_b/helpers.py"] == []
-
 
 
 def test_find_overlapping_circular_dependencies():

@@ -58,7 +58,6 @@ def test_resolver_detects_missing_symbol(tmp_path):
     assert result[0]["target_file"] == "calculator.py"
 
 
-
 def test_resolver_finds_multiple_imported_symbols(tmp_path):
     (tmp_path / "calculator.py").write_text(
         "def add(a, b):\n"
@@ -124,7 +123,6 @@ def test_resolver_finds_module_import(tmp_path):
     ]
 
 
-
 def test_resolver_detects_standard_library_import(tmp_path):
     (tmp_path / "main.py").write_text(
         "import os\n",
@@ -148,7 +146,6 @@ def test_resolver_detects_external_from_import(tmp_path):
     assert result[0]["module"] == "pathlib"
     assert result[0]["imported_name"] == "Path"
     assert result[0]["status"] == "external"
-
 
 
 def test_resolver_finds_relative_import(tmp_path):
@@ -211,7 +208,6 @@ def test_resolver_finds_relative_module_import(tmp_path):
     assert matching[0]["status"] == "resolved"
 
 
-
 def test_resolver_finds_parent_relative_import(tmp_path):
     utils = tmp_path / "utils"
     calculator = tmp_path / "calculator"
@@ -266,7 +262,6 @@ def test_resolver_detects_invalid_relative_import(tmp_path):
     assert result[0]["target_file"] is None
 
 
-
 def test_resolver_finds_imported_submodule(tmp_path):
     package = tmp_path / "calculator"
     package.mkdir()
@@ -300,7 +295,6 @@ def test_resolver_finds_imported_submodule(tmp_path):
     assert matching[0]["status"] == "resolved"
 
 
-
 def test_resolver_records_import_location_and_scope(tmp_path):
     (tmp_path / "calculator.py").write_text(
         "def add(a, b):\n"
@@ -328,7 +322,6 @@ def test_resolver_records_import_location_and_scope(tmp_path):
     assert len(matching) == 1
     assert matching[0]["line"] == 2
     assert matching[0]["scope"] == "function: calculate"
-
 
 
 def test_resolver_records_nested_class_and_method_scope(tmp_path):

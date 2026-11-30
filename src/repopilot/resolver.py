@@ -1,4 +1,3 @@
-
 import ast
 import importlib.util
 import sys
@@ -126,7 +125,11 @@ def _is_external_module(module_name: str) -> bool:
 
 def _get_defined_names(file_path: Path) -> set[str]:
     source_code = file_path.read_text(encoding="utf-8")
-    tree = ast.parse(source_code)
+
+    try:
+        tree = ast.parse(source_code)
+    except SyntaxError:
+        return set()
 
     defined_names = set()
 
@@ -201,7 +204,11 @@ def resolve_project_imports(
             continue
 
         source_code = file_path.read_text(encoding="utf-8")
-        tree = ast.parse(source_code)
+
+        try:
+            tree = ast.parse(source_code)
+        except SyntaxError:
+            continue
 
         visitor = _ImportVisitor()
         visitor.visit(tree)
