@@ -1,0 +1,426 @@
+from pathlib import Path
+
+from repopilot.context_selector import extract_code, find_function
+from repopilot.context import RepositoryContext
+from repopilot.context_selector import extract_code, find_function, select_function
+from repopilot.context_selector import (
+    extract_code,
+    find_function,
+    select_function,
+    select_class,
+)
+
+def test_extract_code_returns_function_source(tmp_path: Path):
+    source = """def calculate_area(radius):
+    return 3.14 * radius ** 2
+
+
+def calculate_diameter(radius):
+    return 2 * radius
+"""
+    file_path = tmp_path / "example.py"
+    file_path.write_text(source, encoding="utf-8")
+
+    result = extract_code(file_path, 1, 2)
+
+    assert result == """def calculate_area(radius):
+    return 3.14 * radius ** 2"""
+
+
+def test_extract_code_returns_class_source(tmp_path: Path):
+    source = """class Circle:
+    def __init__(self, radius):
+        self.radius = radius
+
+    def area(self):
+        return 3.14 * self.radius ** 2
+"""
+    file_path = tmp_path / "example.py"
+    file_path.write_text(source, encoding="utf-8")
+
+    result = extract_code(file_path, 1, 6)
+
+    assert result == source.rstrip()
+
+
+def test_extract_code_rejects_invalid_line_range(tmp_path: Path):
+    file_path = tmp_path / "example.py"
+    file_path.write_text("print('hello')\n", encoding="utf-8")
+
+    try:
+        extract_code(file_path, 0, 1)
+    except ValueError:
+        pass
+    else:
+        assert False, "Expected ValueError"
+
+
+def test_extract_code_rejects_reversed_line_range(tmp_path: Path):
+    file_path = tmp_path / "example.py"
+    file_path.write_text("print('hello')\n", encoding="utf-8")
+
+    try:
+        extract_code(file_path, 2, 1)
+    except ValueError:
+        pass
+    else:
+        assert False, "Expected ValueError"
+
+
+def test_find_function_returns_matching_function():
+    analysis = {
+        "functions": [
+            {
+                "name": "calculate_area",
+                "line": 1,
+                "end_line": 2,
+            },
+            {
+                "name": "calculate_diameter",
+                "line": 5,
+                "end_line": 6,
+            },
+        ],
+        "classes": [],
+    }
+
+    result = find_function(analysis, "calculate_area")
+
+    assert result == {
+        "name": "calculate_area",
+        "line": 1,
+        "end_line": 2,
+    }
+
+
+def test_find_function_returns_none_when_not_found():
+    analysis = {
+        "functions": [],
+        "classes": [],
+    }
+
+    result = find_function(analysis, "calculate_area")
+
+    assert result is None
+
+
+def test_find_function_returns_matching_method():
+    analysis = {
+        "functions": [],
+        "classes": [
+            {
+                "name": "Circle",
+                "line": 1,
+                "end_line": 6,
+                "methods": [
+                    {
+                        "name": "__init__",
+                        "line": 2,
+                        "end_line": 3,
+                    },
+                    {
+                        "name": "area",
+                        "line": 5,
+                        "end_line": 6,
+                    },
+                ],
+                "classes": [],
+            }
+        ],
+    }
+
+    result = find_function(analysis, "area")
+
+    assert result == {
+        "name": "area",
+        "line": 5,
+        "end_line": 6,
+    }
+
+
+def test_find_function_returns_none_for_missing_method():
+    analysis = {
+        "functions": [],
+        "classes": [
+            {
+                "name": "Circle",
+                "methods": [],
+                "classes": [],
+            }
+        ],
+    }
+
+    result = find_function(analysis, "area")
+
+    assert result is None
+
+
+def test_select_function_returns_matches_from_multiple_files(tmp_path: Path):
+    circle_source = """def calculate_area(radius):
+    return 3.14 * radius ** 2
+"""
+
+    rectangle_source = """def calculate_area(width, height):
+    return width * height
+"""
+
+    circle_file = tmp_path / "circle.py"
+    rectangle_file = tmp_path / "rectangle.py"
+
+    circle_file.write_text(circle_source, encoding="utf-8")
+    rectangle_file.write_text(rectangle_source, encoding="utf-8")
+
+    context = RepositoryContext(
+        project_path=tmp_path,
+        analysis={
+            "circle.py": {
+                "functions": [
+                    {
+                        "name": "calculate_area",
+                        "line": 1,
+                        "end_line": 2,
+                    }
+                ],
+                "classes": [],
+            },
+            "rectangle.py": {
+                "functions": [
+                    {
+                        "name": "calculate_area",
+                        "line": 1,
+                        "end_line": 2,
+                    }
+                ],
+                "classes": [],
+            },
+        },
+    )
+
+    results = select_function(context, "calculate_area")
+
+    assert len(results) == 2
+
+    assert results[0]["file"] == "circle.py"
+    assert results[0]["code"] == circle_source.rstrip()
+
+    assert results[1]["file"] == "rectangle.py"
+    assert results[1]["code"] == rectangle_source.rstrip()
+
+
+def test_select_function_returns_empty_list_when_not_found(tmp_path: Path):
+    context = RepositoryContext(
+        project_path=tmp_path,
+        analysis={
+            "example.py": {
+                "functions": [],
+                "classes": [],
+            }
+        },
+    )
+
+    results = select_function(context, "calculate_area")
+
+    assert results == []
+
+
+def test_select_class_returns_matching_class(tmp_path: Path):
+    source = """class Circle:
+    def __init__(self, radius):
+        self.radius = radius
+
+    def area(self):
+        return 3.14 * self.radius ** 2
+"""
+    file_path = tmp_path / "circle.py"
+    file_path.write_text(source, encoding="utf-8")
+
+    context = RepositoryContext(
+        project_path=tmp_path,
+        analysis={
+            "circle.py": {
+                "functions": [],
+                "classes": [
+                    {
+                        "name": "Circle",
+                        "line": 1,
+                        "end_line": 6,
+                        "methods": [],
+                        "classes": [],
+                    }
+                ],
+            }
+        },
+    )
+
+    results = select_class(context, "Circle")
+
+    assert len(results) == 1
+    assert results[0]["file"] == "circle.py"
+    assert results[0]["code"] == source.rstrip()
+
+
+def test_select_class_finds_nested_class(tmp_path: Path):
+    source = """class Outer:
+    class Inner:
+        def hello(self):
+            return "Hello"
+"""
+    file_path = tmp_path / "example.py"
+    file_path.write_text(source, encoding="utf-8")
+
+    context = RepositoryContext(
+        project_path=tmp_path,
+        analysis={
+            "example.py": {
+                "functions": [],
+                "classes": [
+                    {
+                        "name": "Outer",
+                        "line": 1,
+                        "end_line": 4,
+                        "methods": [],
+                        "classes": [
+                            {
+                                "name": "Inner",
+                                "line": 2,
+                                "end_line": 4,
+                                "methods": [],
+                                "classes": [],
+                            }
+                        ],
+                    }
+                ],
+            }
+        },
+    )
+
+    results = select_class(context, "Inner")
+
+    assert len(results) == 1
+    assert results[0]["file"] == "example.py"
+    assert results[0]["code"] == """    class Inner:
+        def hello(self):
+            return "Hello\""""
+
+
+def test_select_class_returns_all_matching_classes(tmp_path: Path):
+    circle_source = """class Shape:
+    pass
+"""
+    rectangle_source = """class Shape:
+    pass
+"""
+
+    (tmp_path / "circle.py").write_text(
+        circle_source, encoding="utf-8"
+    )
+    (tmp_path / "rectangle.py").write_text(
+        rectangle_source, encoding="utf-8"
+    )
+
+    context = RepositoryContext(
+        project_path=tmp_path,
+        analysis={
+            "circle.py": {
+                "functions": [],
+                "classes": [
+                    {
+                        "name": "Shape",
+                        "line": 1,
+                        "end_line": 2,
+                        "methods": [],
+                        "classes": [],
+                    }
+                ],
+            },
+            "rectangle.py": {
+                "functions": [],
+                "classes": [
+                    {
+                        "name": "Shape",
+                        "line": 1,
+                        "end_line": 2,
+                        "methods": [],
+                        "classes": [],
+                    }
+                ],
+            },
+        },
+    )
+
+    results = select_class(context, "Shape")
+
+    assert len(results) == 2
+    assert results[0]["file"] == "circle.py"
+    assert results[1]["file"] == "rectangle.py"
+
+
+def test_select_class_returns_empty_list_when_not_found(tmp_path: Path):
+    context = RepositoryContext(
+        project_path=tmp_path,
+        analysis={
+            "example.py": {
+                "functions": [],
+                "classes": [],
+            }
+        },
+    )
+
+    results = select_class(context, "MissingClass")
+
+    assert results == []
+
+def test_select_function_returns_all_matching_methods_in_same_file(tmp_path: Path):
+    source = """class First:
+    def run(self):
+        return "first"
+
+class Second:
+    def run(self):
+        return "second"
+"""
+    file_path = tmp_path / "example.py"
+    file_path.write_text(source, encoding="utf-8")
+
+    context = RepositoryContext(
+        project_path=tmp_path,
+        analysis={
+            "example.py": {
+                "functions": [],
+                "classes": [
+                    {
+                        "name": "First",
+                        "line": 1,
+                        "end_line": 3,
+                        "methods": [
+                            {
+                                "name": "run",
+                                "line": 2,
+                                "end_line": 3,
+                            }
+                        ],
+                        "classes": [],
+                    },
+                    {
+                        "name": "Second",
+                        "line": 5,
+                        "end_line": 7,
+                        "methods": [
+                            {
+                                "name": "run",
+                                "line": 6,
+                                "end_line": 7,
+                            }
+                        ],
+                        "classes": [],
+                    },
+                ],
+            }
+        },
+    )
+
+    results = select_function(context, "run")
+
+    assert len(results) == 2
+    assert results[0]["code"] == '    def run(self):\n        return "first"'
+    assert results[1]["code"] == '    def run(self):\n        return "second"'
