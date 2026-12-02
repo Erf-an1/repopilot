@@ -73,3 +73,106 @@ def test_main_displays_progress_messages(tmp_path, capsys):
 
     assert "Analyzing repository..." in captured.out
     assert "Analysis completed successfully." in captured.out
+
+
+def test_main_starts_interactive_assistant(
+    tmp_path,
+    capsys,
+    monkeypatch,
+):
+    from repopilot import __main__ as cli
+
+    class FakeAssistant:
+        def __init__(self, provider):
+            self.provider = provider
+
+        def ask(self, context, request):
+            return f"AI response to: {request}"
+
+    monkeypatch.setattr(
+        cli,
+        "get_provider",
+        lambda name: name,
+        raising=False,
+    )
+
+    monkeypatch.setattr(
+        cli,
+        "RepoPilotAssistant",
+        FakeAssistant,
+        raising=False,
+    )
+
+    inputs = iter([
+        "Explain hello",
+        "exit",
+    ])
+
+    monkeypatch.setattr(
+        "builtins.input",
+        lambda prompt="": next(inputs),
+    )
+
+    result = cli.main([
+        str(tmp_path),
+        "--provider",
+        "mock",
+        "--chat",
+    ])
+
+    captured = capsys.readouterr()
+
+    assert result == 0
+    assert "RepoPilot Assistant" in captured.out
+    assert "AI response to: Explain hello" in captured.out
+    assert "Goodbye!" in captured.out
+
+
+def test_main_uses_selected_provider(
+    tmp_path,
+    monkeypatch,
+):
+    from repopilot import __main__ as cli
+
+    selected_providers = []
+
+    class FakeAssistant:
+        def __init__(self, provider):
+            pass
+
+        def ask(self, context, request):
+            return "Response"
+
+    def fake_get_provider(name):
+        selected_providers.append(name)
+        return name
+
+    monkeypatch.setattr(
+        cli,
+        "get_provider",
+        fake_get_provider,
+        raising=False,
+    )
+
+    monkeypatch.setattr(
+        cli,
+        "RepoPilotAssistant",
+        FakeAssistant,
+        raising=False,
+    )
+
+    inputs = iter(["exit"])
+
+    monkeypatch.setattr(
+        "builtins.input",
+        lambda prompt="": next(inputs),
+    )
+
+    cli.main([
+        str(tmp_path),
+        "--provider",
+        "lm_studio",
+        "--chat",
+    ])
+
+    assert selected_providers == ["lm_studio"]
