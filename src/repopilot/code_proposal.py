@@ -1,0 +1,44 @@
+from dataclasses import dataclass
+
+from repopilot.code_generator import CodeGenerator
+from repopilot.code_validator import validate_python_code
+from repopilot.diff_generator import generate_diff
+
+
+@dataclass
+class CodeProposalResult:
+    original_code: str
+    modified_code: str
+    diff: str
+
+
+class CodeChangeProposal:
+    def __init__(self, provider):
+        self.code_generator = CodeGenerator(provider)
+
+    def create(
+        self,
+        original_code: str,
+        user_request: str,
+    ) -> CodeProposalResult:
+        if not isinstance(original_code, str) or not original_code.strip():
+            raise ValueError("Original code cannot be empty.")
+
+        if not isinstance(user_request, str) or not user_request.strip():
+            raise ValueError("User request cannot be empty.")
+
+        modified_code = self.code_generator.generate(
+            original_code=original_code,
+            user_request=user_request,
+        )
+
+        if not validate_python_code(modified_code):
+            raise ValueError("AI generated invalid Python code.")
+
+        diff = generate_diff(original_code, modified_code)
+
+        return CodeProposalResult(
+            original_code=original_code,
+            modified_code=modified_code,
+            diff=diff,
+        )

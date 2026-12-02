@@ -5,6 +5,7 @@ from repopilot.context import RepositoryContext
 from repopilot.assistant import RepoPilotAssistant
 from repopilot.providers.base import AIProvider
 import pytest
+from repopilot.code_proposal import CodeProposalResult
 
 
 class RecordingProvider(AIProvider):
@@ -433,3 +434,233 @@ def test_assistant_selects_method_from_specific_class(tmp_path):
     assert "class User:" in provider.last_prompt
     assert "class Product:" not in provider.last_prompt
     assert "return 'product'" not in provider.last_prompt
+
+
+def test_assistant_proposes_function_change(tmp_path):
+    source = """def calculate_area(radius):
+    return 3.14 * radius ** 2
+"""
+
+    (tmp_path / "geometry.py").write_text(
+        source,
+        encoding="utf-8",
+    )
+
+    context = RepositoryContext(
+        project_path=tmp_path,
+        analysis={
+            "geometry.py": {
+                "functions": [
+                    {
+                        "name": "calculate_area",
+                        "line": 1,
+                        "end_line": 2,
+                    }
+                ],
+                "classes": [],
+            }
+        },
+    )
+
+    class ValidCodeProvider(AIProvider):
+        def generate(self, prompt: str) -> str:
+            return """def calculate_area(radius):
+        if radius < 0:
+            raise ValueError("Radius cannot be negative")
+        return 3.14 * radius ** 2
+    """
+
+
+    provider = ValidCodeProvider()
+    assistant = RepoPilotAssistant(provider)
+
+    result = assistant.propose_change(
+        context=context,
+        target_name="calculate_area",
+        user_request="Add input validation",
+    )
+
+    assert isinstance(result, CodeProposalResult)
+    assert result.original_code == source.rstrip()
+    assert result.modified_code != ""
+    assert result.diff != ""
+
+
+def test_assistant_proposes_class_change(tmp_path):
+    source = """class Circle:
+    def area(self):
+        return 3.14
+"""
+
+    (tmp_path / "geometry.py").write_text(
+        source,
+        encoding="utf-8",
+    )
+
+    context = RepositoryContext(
+        project_path=tmp_path,
+        analysis={
+            "geometry.py": {
+                "functions": [],
+                "classes": [
+                    {
+                        "name": "Circle",
+                        "line": 1,
+                        "end_line": 3,
+                        "methods": [
+                            {
+                                "name": "area",
+                                "line": 2,
+                                "end_line": 3,
+                            }
+                        ],
+                        "classes": [],
+                    }
+                ],
+            }
+        },
+    )
+
+    class ValidCodeProvider(AIProvider):
+        def generate(self, prompt: str) -> str:
+            return """class Circle:
+    def area(self):
+        return 3.14
+
+    def circumference(self, radius):
+        return 2 * 3.14 * radius
+"""
+
+    assistant = RepoPilotAssistant(ValidCodeProvider())
+
+    result = assistant.propose_change(
+        context=context,
+        target_name="Circle",
+        user_request="Add a circumference method",
+    )
+
+    assert result.original_code == source.rstrip()
+    assert "circumference" in result.modified_code
+    assert "circumference" in result.diff
+
+
+def test_assistant_rejects_missing_target(tmp_path):
+    provider = RecordingProvider()
+    assistant = RepoPilotAssistant(provider)
+
+    context = RepositoryContext(
+        project_path=tmp_path,
+        analysis={
+            "geometry.py": {
+                "functions": [],
+                "classes": [],
+            }
+        },
+    )
+
+    with pytest.raises(ValueError, match="was not found"):
+        assistant.propose_change(
+            context=context,
+            target_name="calculate_area",
+            user_request="Add input validation",
+        )
+
+    assert provider.last_prompt is None
+
+
+def test_assistant_rejects_ambiguous_target(tmp_path):
+    provider = RecordingProvider()
+    assistant = RepoPilotAssistant(provider)
+
+    (tmp_path / "circle.py").write_text(
+        "def calculate_area(radius):\n"
+        "    return 3.14 * radius ** 2\n",
+        encoding="utf-8",
+    )
+
+    (tmp_path / "rectangle.py").write_text(
+        "def calculate_area(width, height):\n"
+        "    return width * height\n",
+        encoding="utf-8",
+    )
+
+    context = RepositoryContext(
+        project_path=tmp_path,
+        analysis={
+            "circle.py": {
+                "functions": [
+                    {
+                        "name": "calculate_area",
+                        "line": 1,
+                        "end_line": 2,
+                    }
+                ],
+                "classes": [],
+            },
+            "rectangle.py": {
+                "functions": [
+                    {
+                        "name": "calculate_area",
+                        "line": 1,
+                        "end_line": 2,
+                    }
+                ],
+                "classes": [],
+            },
+        },
+    )
+
+    with pytest.raises(ValueError, match="ambiguous"):
+        assistant.propose_change(
+            context=context,
+            target_name="calculate_area",
+            user_request="Add input validation",
+        )
+
+    assert provider.last_prompt is None
+
+
+def test_assistant_does_not_modify_original_file(tmp_path):
+    original_code = (
+        "def calculate_area(radius):\n"
+        "    return 3.14 * radius ** 2\n"
+    )
+
+    source_file = tmp_path / "geometry.py"
+    source_file.write_text(original_code, encoding="utf-8")
+
+    class ValidCodeProvider:
+        def generate(self, prompt):
+            return (
+                "def calculate_area(radius):\n"
+                "    if radius < 0:\n"
+                "        raise ValueError('Radius cannot be negative')\n"
+                "    return 3.14 * radius ** 2\n"
+            )
+
+    assistant = RepoPilotAssistant(ValidCodeProvider())
+
+    context = RepositoryContext(
+        project_path=tmp_path,
+        analysis={
+            "geometry.py": {
+                "functions": [
+                    {
+                        "name": "calculate_area",
+                        "line": 1,
+                        "end_line": 2,
+                    }
+                ],
+                "classes": [],
+            }
+        },
+    )
+
+    result = assistant.propose_change(
+        context=context,
+        target_name="calculate_area",
+        user_request="Add input validation",
+    )
+
+    assert result.diff
+    assert source_file.read_text(encoding="utf-8") == original_code

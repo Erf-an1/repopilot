@@ -9,6 +9,7 @@ from repopilot.context_selector import (
 )
 from repopilot.prompt_builder import build_prompt
 from repopilot.providers.base import AIProvider
+from repopilot.code_proposal import CodeChangeProposal
 
 
 class RepoPilotAssistant:
@@ -232,3 +233,47 @@ class RepoPilotAssistant:
         )
 
         return self.provider.generate(prompt)
+
+
+    def propose_change(
+        self,
+        context: RepositoryContext,
+        target_name: str,
+        user_request: str,
+    ):
+        if not isinstance(target_name, str):
+            raise ValueError("Target name must be a string.")
+
+        if not target_name.strip():
+            raise ValueError("Target name cannot be empty.")
+
+        if not isinstance(user_request, str):
+            raise ValueError("User request must be a string.")
+
+        if not user_request.strip():
+            raise ValueError("User request cannot be empty.")
+
+        matches = select_function(context, target_name)
+
+        if not matches:
+            matches = select_class(context, target_name)
+
+        if not matches:
+            raise ValueError(
+                f"Target '{target_name}' was not found in the repository."
+            )
+
+        if len(matches) > 1:
+            raise ValueError(
+                f"Target '{target_name}' is ambiguous. "
+                "Multiple matching definitions were found."
+            )
+
+        original_code = matches[0]["code"]
+
+        proposal = CodeChangeProposal(self.provider)
+
+        return proposal.create(
+            original_code=original_code,
+            user_request=user_request,
+        )
