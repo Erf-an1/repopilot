@@ -1,3 +1,4 @@
+
 from repopilot.analyzer import analyze_python_file
 
 
@@ -14,6 +15,7 @@ def test_analyzer_finds_functions(tmp_path):
         {
             "name": "hello",
             "line": 1,
+            "end_line": 2,
             "parameters": ["name"],
             "calls": [],
             "functions": [],
@@ -37,10 +39,12 @@ def test_analyzer_finds_classes_and_methods(tmp_path):
         {
             "name": "Calculator",
             "line": 1,
+            "end_line": 3,
             "methods": [
                 {
                     "name": "add",
                     "line": 2,
+                    "end_line": 3,
                     "parameters": ["self", "a", "b"],
                     "calls": [],
                     "functions": [],
@@ -69,6 +73,7 @@ def test_analyzer_separates_functions_and_methods(tmp_path):
         {
             "name": "standalone",
             "line": 1,
+            "end_line": 2,
             "parameters": ["x"],
             "calls": [],
             "functions": [],
@@ -80,6 +85,7 @@ def test_analyzer_separates_functions_and_methods(tmp_path):
         {
             "name": "method",
             "line": 5,
+            "end_line": 6,
             "parameters": ["self", "y"],
             "calls": [],
             "functions": [],
@@ -104,6 +110,7 @@ def test_analyzer_finds_nested_functions(tmp_path):
     assert result["functions"][0]["functions"][0]["functions"][0] == {
         "name": "inner",
         "line": 3,
+        "end_line": 4,
         "parameters": [],
         "calls": [],
         "functions": [],
@@ -127,10 +134,12 @@ def test_analyzer_finds_nested_classes(tmp_path):
     assert result["functions"][0]["classes"][0] == {
         "name": "Inner",
         "line": 2,
+        "end_line": 4,
         "methods": [
             {
                 "name": "method",
                 "line": 3,
+                "end_line": 4,
                 "parameters": ["self"],
                 "calls": [],
                 "functions": [],
@@ -157,10 +166,12 @@ def test_analyzer_finds_nested_classes_inside_classes(tmp_path):
     assert result["classes"][0]["classes"][0] == {
         "name": "Inner",
         "line": 2,
+        "end_line": 4,
         "methods": [
             {
                 "name": "method",
                 "line": 3,
+                "end_line": 4,
                 "parameters": ["self"],
                 "calls": [],
                 "functions": [],
@@ -189,6 +200,7 @@ def test_analyzer_finds_nested_function_inside_method(tmp_path):
         {
             "name": "double",
             "line": 3,
+            "end_line": 4,
             "parameters": [],
             "calls": [],
             "functions": [],
@@ -211,6 +223,7 @@ def test_analyzer_finds_async_functions(tmp_path):
     assert result["functions"][0] == {
         "name": "fetch_data",
         "line": 1,
+        "end_line": 2,
         "parameters": ["url"],
         "calls": [],
         "functions": [],
@@ -335,3 +348,38 @@ def test_analyzer_finds_from_imports(tmp_path):
     ]
 
 
+def test_function_analysis_includes_end_line(tmp_path):
+    file_path = tmp_path / "sample.py"
+    file_path.write_text(
+        "def calculate_area(radius):\n"
+        "    result = 3.14 * radius ** 2\n"
+        "    return result\n",
+        encoding="utf-8",
+    )
+
+    result = analyze_python_file(file_path)
+
+    function = result["functions"][0]
+
+    assert function["line"] == 1
+    assert function["end_line"] == 3
+
+
+def test_class_analysis_includes_end_line(tmp_path):
+    file_path = tmp_path / "sample.py"
+    file_path.write_text(
+        "class Circle:\n"
+        "    def area(self):\n"
+        "        return 3.14\n"
+        "\n"
+        "    def diameter(self):\n"
+        "        return 2\n",
+        encoding="utf-8",
+    )
+
+    result = analyze_python_file(file_path)
+
+    class_info = result["classes"][0]
+
+    assert class_info["line"] == 1
+    assert class_info["end_line"] == 6

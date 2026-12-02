@@ -1,3 +1,4 @@
+
 import ast
 from pathlib import Path
 
@@ -37,7 +38,6 @@ def _analyze_import(node: ast.Import | ast.ImportFrom) -> dict:
 
         if len(node.names) == 1:
             module = node.names[0].name
-
         else:
             module = ", ".join(alias.name for alias in node.names)
 
@@ -81,6 +81,7 @@ def _analyze_function(
     return {
         "name": node.name,
         "line": node.lineno,
+        "end_line": node.end_lineno,
         "parameters": parameters,
         "calls": call_visitor.calls,
         "functions": functions,
@@ -102,6 +103,7 @@ def _analyze_class(node: ast.ClassDef) -> dict:
     return {
         "name": node.name,
         "line": node.lineno,
+        "end_line": node.end_lineno,
         "methods": methods,
         "classes": classes,
     }
