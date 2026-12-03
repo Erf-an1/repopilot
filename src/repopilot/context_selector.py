@@ -168,6 +168,7 @@ def select_class(
     return results
 
 
+
 def select_called_functions(
     context: RepositoryContext,
     selected_function: dict,
@@ -196,9 +197,9 @@ def select_called_functions(
         visited.add(current_key)
 
         calls = set(function_info.get("calls", []))
-
-        if not calls:
-            continue
+        qualified_calls = set(
+            function_info.get("qualified_calls", [])
+        )
 
         for item in resolved_imports:
             if item["source_file"] != source_file:
@@ -207,111 +208,63 @@ def select_called_functions(
             if item["status"] != "resolved":
                 continue
 
-            if item["alias"] not in calls:
-                continue
-
             target_file = item["target_file"]
-            imported_name = item["imported_name"]
 
             if target_file is None:
                 continue
 
-            matches = select_function(context, imported_name)
+            imported_name = item["imported_name"]
+            alias = item["alias"]
 
-            for match in matches:
-                if match["file"] != target_file:
-                    continue
+            target_functions = set()
 
-                dependency = match["function"]
+            # from module import function
+            if imported_name != item["module"]:
+                if alias in calls:
+                    target_functions.add(imported_name)
 
-                dependency_key = (
-                    match["file"],
-                    dependency["name"],
-                    dependency.get("line"),
+            # import module as alias
+            else:
+                prefix = alias + "."
+
+                for call in qualified_calls:
+                    if call.startswith(prefix):
+                        target_functions.add(
+                            call[len(prefix):]
+                        )
+
+            for target_name in target_functions:
+                matches = select_function(
+                    context,
+                    target_name,
                 )
 
-                if dependency_key in visited:
-                    continue
+                for match in matches:
+                    if match["file"] != target_file:
+                        continue
 
-                if any(
-                    (
-                        queued["file"],
-                        queued["function"]["name"],
-                        queued["function"].get("line"),
-                    ) == dependency_key
-                    for queued in pending
-                ):
-                    continue
+                    dependency = match["function"]
 
-                results.append(match)
-                pending.append(match)
+                    dependency_key = (
+                        match["file"],
+                        dependency["name"],
+                        dependency.get("line"),
+                    )
+
+                    if dependency_key in visited:
+                        continue
+
+                    if any(
+                        (
+                            queued["file"],
+                            queued["function"]["name"],
+                            queued["function"].get("line"),
+                        ) == dependency_key
+                        for queued in pending
+                    ):
+                        continue
+
+                    results.append(match)
+                    pending.append(match)
 
     return results
-
-
-
-def test_select_called_functions_handles_circular_dependencies(tmp_path):
-    from repopilot.context import RepositoryContext
-    from repopilot.context_selector import (
-        select_function,
-        select_called_functions,
-    )
-
-    main_file = tmp_path / "main.py"
-    helper_file = tmp_path / "helper.py"
-
-    main_file.write_text(
-        "from helper import helper_function\n"
-        "\n"
-        "def main_function():\n"
-        "    helper_function()\n",
-        encoding="utf-8",
-    )
-
-    helper_file.write_text(
-        "from main import main_function\n"
-        "\n"
-        "def helper_function():\n"
-        "    main_function()\n",
-        encoding="utf-8",
-    )
-
-    context = RepositoryContext(
-        project_path=tmp_path,
-        analysis={
-            "main.py": {
-                "functions": [
-                    {
-                        "name": "main_function",
-                        "line": 3,
-                        "end_line": 4,
-                        "calls": ["helper_function"],
-                    }
-                ],
-                "classes": [],
-            },
-            "helper.py": {
-                "functions": [
-                    {
-                        "name": "helper_function",
-                        "line": 3,
-                        "end_line": 4,
-                        "calls": ["main_function"],
-                    }
-                ],
-                "classes": [],
-            },
-        },
-        dependencies={
-            "main.py": ["helper.py"],
-            "helper.py": ["main.py"],
-        },
-    )
-
-    selected = select_function(context, "main_function")
-    assert len(selected) == 1
-
-    dependencies = select_called_functions(context, selected[0])
-
-    assert len(dependencies) == 1
-    assert dependencies[0]["function"]["name"] == "helper_function"

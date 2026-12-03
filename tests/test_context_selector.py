@@ -653,3 +653,73 @@ def test_select_called_functions_handles_circular_dependencies(tmp_path):
 
     assert len(dependencies) == 1
     assert dependencies[0]["function"]["name"] == "helper_function"
+
+
+
+def test_select_called_functions_finds_module_import(tmp_path):
+    from repopilot.context import RepositoryContext
+    from repopilot.context_selector import (
+        select_function,
+        select_called_functions,
+    )
+
+    main_file = tmp_path / "main.py"
+    helper_file = tmp_path / "helpers.py"
+
+    main_file.write_text(
+        "import helpers as h\n"
+        "\n"
+        "def calculate_total(price):\n"
+        "    h.validate_price(price)\n",
+        encoding="utf-8",
+    )
+
+    helper_file.write_text(
+        "def validate_price(price):\n"
+        "    if price < 0:\n"
+        "        raise ValueError('Invalid price')\n",
+        encoding="utf-8",
+    )
+
+    context = RepositoryContext(
+        project_path=tmp_path,
+        analysis={
+            "main.py": {
+                "functions": [
+                    {
+                        "name": "calculate_total",
+                        "line": 3,
+                        "end_line": 4,
+                        "calls": ["validate_price"],
+                        "qualified_calls": ["h.validate_price"],
+                    }
+                ],
+                "classes": [],
+            },
+            "helpers.py": {
+                "functions": [
+                    {
+                        "name": "validate_price",
+                        "line": 1,
+                        "end_line": 3,
+                        "calls": [],
+                        "qualified_calls": [],
+                    }
+                ],
+                "classes": [],
+            },
+        },
+        dependencies={
+            "main.py": ["helpers.py"],
+            "helpers.py": [],
+        },
+    )
+
+    selected = select_function(context, "calculate_total")
+    assert len(selected) == 1
+
+    dependencies = select_called_functions(context, selected[0])
+
+    assert len(dependencies) == 1
+    assert dependencies[0]["function"]["name"] == "validate_price"
+    assert dependencies[0]["file"] == "helpers.py"

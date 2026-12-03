@@ -8,6 +8,7 @@ class _CallVisitor(ast.NodeVisitor):
 
     def __init__(self):
         self.calls = []
+        self.qualified_calls = []
 
     def visit_Call(self, node: ast.Call):
         if isinstance(node.func, ast.Name):
@@ -15,6 +16,7 @@ class _CallVisitor(ast.NodeVisitor):
 
         elif isinstance(node.func, ast.Attribute):
             self.calls.append(node.func.attr)
+            self.qualified_calls.append(ast.unparse(node.func))
 
         self.generic_visit(node)
 
@@ -39,7 +41,9 @@ def _analyze_import(node: ast.Import | ast.ImportFrom) -> dict:
         if len(node.names) == 1:
             module = node.names[0].name
         else:
-            module = ", ".join(alias.name for alias in node.names)
+            module = ", ".join(
+                alias.name for alias in node.names
+            )
 
     else:
         module = node.module or ""
@@ -78,7 +82,7 @@ def _analyze_function(
         elif isinstance(item, ast.ClassDef):
             classes.append(_analyze_class(item))
 
-    return {
+    result = {
         "name": node.name,
         "line": node.lineno,
         "end_line": node.end_lineno,
@@ -87,6 +91,13 @@ def _analyze_function(
         "functions": functions,
         "classes": classes,
     }
+
+    # Preserve the old output structure when there are no
+    # qualified calls.
+    if call_visitor.qualified_calls:
+        result["qualified_calls"] = call_visitor.qualified_calls
+
+    return result
 
 
 def _analyze_class(node: ast.ClassDef) -> dict:
