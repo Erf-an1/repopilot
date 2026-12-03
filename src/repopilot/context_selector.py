@@ -172,15 +172,44 @@ def select_called_functions(
     context: RepositoryContext,
     selected_function: dict,
 ) -> list[dict]:
-    """Find direct and transitive project functions called by a function."""
+    """Find direct and transitive project function dependencies."""
+
     resolved_imports = resolve_project_imports(context.project_path)
 
     results = []
     visited = set()
     pending = [selected_function]
 
-    def enqueue_dependency(match: dict) -> None:
+    def find_method_owner(source_file, function_info):
+        """Find the class that owns a method."""
+        file_analysis = context.analysis.get(source_file)
+
+        if file_analysis is None:
+            return None
+
+        def search_classes(classes):
+            for class_info in classes:
+                for method in class_info.get("methods", []):
+                    if (
+                        method is function_info
+                        or (
+                            method.get("name") == function_info.get("name")
+                            and method.get("line") == function_info.get("line")
+                        )
+                    ):
+                        return class_info
+
+                owner = search_classes(class_info.get("classes", []))
+                if owner is not None:
+                    return owner
+
+            return None
+
+        return search_classes(file_analysis.get("classes", []))
+
+    def enqueue_dependency(match):
         dependency = match["function"]
+
         dependency_key = (
             match["file"],
             dependency["name"],
@@ -220,63 +249,79 @@ def select_called_functions(
         visited.add(current_key)
 
         calls = set(function_info.get("calls", []))
-        qualified_calls = set(
-            function_info.get("qualified_calls", [])
-        )
+        qualified_calls = set(function_info.get("qualified_calls", []))
 
-        # Find imports used by the current function.
+        current_owner = find_method_owner(source_file, function_info)
+
+        class_method_calls = {
+            call.split(".", 1)[1]
+            for call in qualified_calls
+            if call.startswith(("self.", "cls."))
+        }
+
+        # Resolve imported dependencies before local functions.
         imported_names = set()
-        imported_modules = {}
+        imported_targets = []
 
         for item in resolved_imports:
-            if (
-                item["source_file"] != source_file
-                or item["status"] != "resolved"
-                or item["target_file"] is None
-            ):
+            if item["source_file"] != source_file:
+                continue
+
+            if item["status"] != "resolved":
+                continue
+
+            target_file = item["target_file"]
+            if target_file is None:
                 continue
 
             imported_name = item["imported_name"]
             alias = item["alias"]
+            target_functions = set()
 
-            # from module import function
+            # from module import function [as alias]
             if imported_name != item["module"]:
-                if alias in calls:
+                if (
+                    alias in calls
+                    and alias not in class_method_calls
+                ):
                     imported_names.add(alias)
+                    target_functions.add(imported_name)
 
-                    matches = select_function(
-                        context,
-                        imported_name,
-                    )
-
-                    for match in matches:
-                        if match["file"] == item["target_file"]:
-                            enqueue_dependency(match)
-
-            # import module as alias
+            # import module [as alias]
             else:
-                imported_modules[alias] = item["target_file"]
+                prefix = alias + "."
 
-        # Resolve module-qualified calls.
-        for call in qualified_calls:
-            if "." not in call:
-                continue
+                for call in qualified_calls:
+                    if call.startswith(prefix):
+                        target_functions.add(call[len(prefix):])
 
-            module_alias, function_name = call.split(".", 1)
-            target_file = imported_modules.get(module_alias)
+            imported_targets.append((target_file, target_functions))
 
-            if target_file is None:
-                continue
-
-            for match in select_function(context, function_name):
-                if match["file"] == target_file:
-                    enqueue_dependency(match)
-
-        # Resolve local functions only when they are not imported.
+        # Find local dependencies, excluding imported name collisions.
         for called_name in calls - imported_names:
             for match in select_function(context, called_name):
-                if match["file"] == source_file:
-                    enqueue_dependency(match)
+                if match["file"] != source_file:
+                    continue
+
+                if called_name in class_method_calls:
+                    dependency_owner = find_method_owner(
+                        match["file"],
+                        match["function"],
+                    )
+
+                    if (
+                        current_owner is None
+                        or dependency_owner is not current_owner
+                    ):
+                        continue
+
+                enqueue_dependency(match)
+
+        # Add imported dependencies.
+        for target_file, target_functions in imported_targets:
+            for target_name in target_functions:
+                for match in select_function(context, target_name):
+                    if match["file"] == target_file:
+                        enqueue_dependency(match)
 
     return results
-

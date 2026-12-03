@@ -802,3 +802,49 @@ def validate(value):
     assert len(results) == 1
     assert results[0]["file"].endswith("payments.py")
     assert results[0]["function"]["name"] == "validate"
+
+
+
+def test_select_called_functions_finds_class_method_dependencies(
+    tmp_path,
+):
+    from repopilot.context import analyze_repository
+    from repopilot.context_selector import (
+        select_called_functions,
+        select_function,
+    )
+
+    project = tmp_path / "project"
+    project.mkdir()
+
+    (project / "payment.py").write_text(
+        """
+class Payment:
+    def validate(self, amount):
+        return amount > 0
+
+    def process(self, amount):
+        if self.validate(amount):
+            return self.save(amount)
+
+    def save(self, amount):
+        return amount
+""",
+        encoding="utf-8",
+    )
+
+    context = analyze_repository(project)
+
+    selected = select_function(context, "process")
+
+    assert len(selected) == 1
+    assert selected[0]["function"]["name"] == "process"
+
+    results = select_called_functions(context, selected[0])
+
+    names = {
+        item["function"]["name"]
+        for item in results
+    }
+
+    assert names == {"validate", "save"}
