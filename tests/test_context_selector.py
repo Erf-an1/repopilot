@@ -723,3 +723,36 @@ def test_select_called_functions_finds_module_import(tmp_path):
     assert len(dependencies) == 1
     assert dependencies[0]["function"]["name"] == "validate_price"
     assert dependencies[0]["file"] == "helpers.py"
+
+
+def test_select_called_functions_finds_multiple_dependencies_in_same_file(
+    tmp_path,
+):
+    from repopilot.context import analyze_repository
+
+    project = tmp_path / "project"
+    project.mkdir()
+
+    source_file = project / "main.py"
+    source_file.write_text(
+        "def calculate_total(price):\n"
+        "    validated = validate_price(price)\n"
+        "    return add_tax(validated)\n"
+        "\n"
+        "def validate_price(price):\n"
+        "    return max(price, 0)\n"
+        "\n"
+        "def add_tax(price):\n"
+        "    return price * 1.1\n",
+        encoding="utf-8",
+    )
+
+    context = analyze_repository(project)
+    selected = select_function(context, "calculate_total")
+
+    assert len(selected) == 1
+
+    results = select_called_functions(context, selected[0])
+    names = {item["function"]["name"] for item in results}
+
+    assert names == {"validate_price", "add_tax"}

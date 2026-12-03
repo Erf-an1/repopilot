@@ -169,19 +169,49 @@ def select_class(
 
 
 
+
 def select_called_functions(
     context: RepositoryContext,
     selected_function: dict,
 ) -> list[dict]:
+    """Find direct and transitive project functions called by a function.
+
+    Dependencies can be defined in the same file or imported from another
+    project module. A queue is used to traverse the dependency chain, while
+    ``visited`` prevents circular imports/calls from causing repeated work.
+    """
     resolved_imports = resolve_project_imports(context.project_path)
 
     results = []
     visited = set()
     pending = [selected_function]
 
+    def enqueue_dependency(match: dict) -> None:
+        dependency = match["function"]
+        dependency_key = (
+            match["file"],
+            dependency["name"],
+            dependency.get("line"),
+        )
+
+        if dependency_key in visited:
+            return
+
+        if any(
+            (
+                queued["file"],
+                queued["function"]["name"],
+                queued["function"].get("line"),
+            ) == dependency_key
+            for queued in pending
+        ):
+            return
+
+        results.append(match)
+        pending.append(match)
+
     while pending:
         current = pending.pop(0)
-
         source_file = current["file"]
         function_info = current["function"]
 
@@ -197,10 +227,15 @@ def select_called_functions(
         visited.add(current_key)
 
         calls = set(function_info.get("calls", []))
-        qualified_calls = set(
-            function_info.get("qualified_calls", [])
-        )
+        qualified_calls = set(function_info.get("qualified_calls", []))
 
+        # First find functions declared in the same source file.
+        for called_name in calls:
+            for match in select_function(context, called_name):
+                if match["file"] == source_file:
+                    enqueue_dependency(match)
+
+        # Then resolve calls made through project imports.
         for item in resolved_imports:
             if item["source_file"] != source_file:
                 continue
@@ -209,62 +244,28 @@ def select_called_functions(
                 continue
 
             target_file = item["target_file"]
-
             if target_file is None:
                 continue
 
             imported_name = item["imported_name"]
             alias = item["alias"]
-
             target_functions = set()
 
-            # from module import function
+            # ``from module import function [as alias]``
             if imported_name != item["module"]:
                 if alias in calls:
                     target_functions.add(imported_name)
 
-            # import module as alias
+            # ``import module [as alias]``
             else:
                 prefix = alias + "."
-
                 for call in qualified_calls:
                     if call.startswith(prefix):
-                        target_functions.add(
-                            call[len(prefix):]
-                        )
+                        target_functions.add(call[len(prefix):])
 
             for target_name in target_functions:
-                matches = select_function(
-                    context,
-                    target_name,
-                )
-
-                for match in matches:
-                    if match["file"] != target_file:
-                        continue
-
-                    dependency = match["function"]
-
-                    dependency_key = (
-                        match["file"],
-                        dependency["name"],
-                        dependency.get("line"),
-                    )
-
-                    if dependency_key in visited:
-                        continue
-
-                    if any(
-                        (
-                            queued["file"],
-                            queued["function"]["name"],
-                            queued["function"].get("line"),
-                        ) == dependency_key
-                        for queued in pending
-                    ):
-                        continue
-
-                    results.append(match)
-                    pending.append(match)
+                for match in select_function(context, target_name):
+                    if match["file"] == target_file:
+                        enqueue_dependency(match)
 
     return results
