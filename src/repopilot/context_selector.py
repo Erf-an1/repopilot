@@ -217,7 +217,8 @@ def select_called_functions(
         return search_classes(file_analysis.get("classes", []))
 
     def find_inherited_method(source_file, owner, method_name, checked=None):
-        """Search for a method in parent classes recursively."""
+        """Search for inherited methods across files recursively."""
+
         if checked is None:
             checked = set()
 
@@ -232,26 +233,65 @@ def select_called_functions(
         checked.add(owner_key)
 
         for base_name in owner.get("bases", []):
-            # Resolve simple base class names in the same file.
+            parent_file = source_file
+            parent_name = base_name
+
+            # First, check whether the parent class is in the same file.
             parent = find_class(source_file, base_name)
+
+            # If not, resolve the parent through imports.
+            if parent is None:
+                for item in resolved_imports:
+                    if (
+                        item["source_file"] != source_file
+                        or item["status"] != "resolved"
+                        or item["target_file"] is None
+                    ):
+                        continue
+
+                    imported_name = item["imported_name"]
+                    alias = item["alias"]
+                    module = item["module"]
+
+                    # Example:
+                    # from base import BasePayment
+                    if imported_name != module and base_name == alias:
+                        parent_file = item["target_file"]
+                        parent_name = imported_name
+                        break
+
+                    # Example:
+                    # import base as b
+                    # class Payment(b.BasePayment):
+                    if imported_name == module:
+                        prefix = alias + "."
+
+                        if base_name.startswith(prefix):
+                            parent_file = item["target_file"]
+                            parent_name = base_name[len(prefix):]
+                            break
+
+                parent = find_class(parent_file, parent_name)
 
             if parent is None:
                 continue
 
+            # Check methods defined directly in the parent.
             for method in parent.get("methods", []):
                 if method["name"] == method_name:
                     return {
-                        "file": source_file,
+                        "file": parent_file,
                         "function": method,
                         "code": extract_code(
-                            context.project_path / source_file,
+                            context.project_path / parent_file,
                             method["line"],
                             method["end_line"],
                         ),
                     }
 
+            # Continue searching through the parent's own ancestors.
             inherited = find_inherited_method(
-                source_file,
+                parent_file,
                 parent,
                 method_name,
                 checked,
