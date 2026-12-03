@@ -6,6 +6,7 @@ from repopilot.context_selector import (
     select_function,
     select_class,
     extract_code,
+    select_called_functions,
 )
 from repopilot.prompt_builder import build_prompt
 from repopilot.providers.base import AIProvider
@@ -162,6 +163,19 @@ class RepoPilotAssistant:
                     f"Function: {name}\n"
                     f"Code:\n{match['code']}"
                 )
+
+                dependencies = select_called_functions(
+                    context=context,
+                    selected_function=match,
+                )
+
+                for dependency in dependencies:
+                    selected_parts.append(
+                        f"File: {dependency['file']}\n"
+                        f"Related function: "
+                        f"{dependency['function']['name']}\n"
+                        f"Code:\n{dependency['code']}"
+                    )
 
         for name in sorted(matched_class_names):
             matches = select_class(context, name)

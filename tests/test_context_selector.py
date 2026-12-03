@@ -9,6 +9,7 @@ from repopilot.context_selector import (
     select_function,
     select_class,
 )
+from repopilot.context_selector import select_called_functions
 
 def test_extract_code_returns_function_source(tmp_path: Path):
     source = """def calculate_area(radius):
@@ -424,3 +425,71 @@ class Second:
     assert len(results) == 2
     assert results[0]["code"] == '    def run(self):\n        return "first"'
     assert results[1]["code"] == '    def run(self):\n        return "second"'
+
+
+def test_select_called_functions_finds_imported_function(tmp_path):
+    main_file = tmp_path / "main.py"
+    helper_file = tmp_path / "helpers.py"
+
+    main_file.write_text(
+        "from helpers import validate_price as check_price\n"
+        "\n"
+        "def calculate_total(price):\n"
+        "    check_price(price)\n",
+        encoding="utf-8",
+    )
+
+    helper_file.write_text(
+        "def validate_price(price):\n"
+        "    if price < 0:\n"
+        "        raise ValueError('Invalid price')\n",
+        encoding="utf-8",
+    )
+
+    context = RepositoryContext(
+        project_path=tmp_path,
+        analysis={
+            "main.py": {
+                "functions": [
+                    {
+                        "name": "calculate_total",
+                        "line": 3,
+                        "end_line": 4,
+                        "calls": ["check_price"],
+                    }
+                ],
+                "classes": [],
+            },
+            "helpers.py": {
+                "functions": [
+                    {
+                        "name": "validate_price",
+                        "line": 1,
+                        "end_line": 3,
+                        "calls": [],
+                    }
+                ],
+                "classes": [],
+            },
+        },
+        dependencies={
+            "main.py": ["helpers.py"],
+            "helpers.py": [],
+        },
+    )
+
+    selected_function = {
+        "file": "main.py",
+        "function": context.analysis["main.py"]["functions"][0],
+        "code": (
+            "def calculate_total(price):\n"
+            "    check_price(price)"
+        ),
+    }
+
+    results = select_called_functions(context, selected_function)
+
+    assert len(results) == 1
+    assert results[0]["file"] == "helpers.py"
+    assert results[0]["function"]["name"] == "validate_price"
+    assert "Invalid price" in results[0]["code"]

@@ -2,6 +2,7 @@
 from pathlib import Path
 
 from repopilot.context import RepositoryContext
+from repopilot.resolver import resolve_project_imports
 
 
 def extract_code(
@@ -163,5 +164,57 @@ def select_class(
                 "class": class_info,
                 "code": code,
             })
+
+    return results
+
+
+def select_called_functions(
+    context: RepositoryContext,
+    selected_function: dict,
+) -> list[dict]:
+    source_file = selected_function["file"]
+    function_info = selected_function["function"]
+
+    calls = set(function_info.get("calls", []))
+
+    if not calls:
+        return []
+
+    resolved_imports = resolve_project_imports(
+        context.project_path
+    )
+
+    results = []
+    seen = set()
+
+    for item in resolved_imports:
+        if item["source_file"] != source_file:
+            continue
+
+        if item["status"] != "resolved":
+            continue
+
+        if item["alias"] not in calls:
+            continue
+
+        target_file = item["target_file"]
+        imported_name = item["imported_name"]
+
+        if target_file is None:
+            continue
+
+        matches = select_function(context, imported_name)
+
+        for match in matches:
+            if match["file"] != target_file:
+                continue
+
+            key = (target_file, imported_name)
+
+            if key in seen:
+                continue
+
+            seen.add(key)
+            results.append(match)
 
     return results
