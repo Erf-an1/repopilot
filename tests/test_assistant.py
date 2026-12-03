@@ -836,3 +836,101 @@ def test_assistant_includes_cross_file_dependencies(tmp_path):
     assert "calculate_total" in provider.last_prompt
     assert "validate_price" in provider.last_prompt
     assert "Invalid price" in provider.last_prompt
+
+
+
+def test_assistant_includes_transitive_dependencies(tmp_path):
+    from repopilot.context import RepositoryContext
+    from repopilot.assistant import RepoPilotAssistant
+
+    main_file = tmp_path / "main.py"
+    validation_file = tmp_path / "validation.py"
+    normalization_file = tmp_path / "normalization.py"
+
+    main_file.write_text(
+        "from validation import validate_price\n"
+        "\n"
+        "def calculate_total(price):\n"
+        "    validate_price(price)\n",
+        encoding="utf-8",
+    )
+
+    validation_file.write_text(
+        "from normalization import normalize_price\n"
+        "\n"
+        "def validate_price(price):\n"
+        "    normalize_price(price)\n",
+        encoding="utf-8",
+    )
+
+    normalization_file.write_text(
+        "def normalize_price(price):\n"
+        "    return round(price, 2)\n",
+        encoding="utf-8",
+    )
+
+    class RecordingProvider:
+        def __init__(self):
+            self.last_prompt = None
+
+        def generate(self, prompt):
+            self.last_prompt = prompt
+            return "Analysis completed."
+
+    provider = RecordingProvider()
+    assistant = RepoPilotAssistant(provider)
+
+    context = RepositoryContext(
+        project_path=tmp_path,
+        analysis={
+            "main.py": {
+                "functions": [
+                    {
+                        "name": "calculate_total",
+                        "line": 3,
+                        "end_line": 4,
+                        "calls": ["validate_price"],
+                    }
+                ],
+                "classes": [],
+            },
+            "validation.py": {
+                "functions": [
+                    {
+                        "name": "validate_price",
+                        "line": 3,
+                        "end_line": 4,
+                        "calls": ["normalize_price"],
+                    }
+                ],
+                "classes": [],
+            },
+            "normalization.py": {
+                "functions": [
+                    {
+                        "name": "normalize_price",
+                        "line": 1,
+                        "end_line": 2,
+                        "calls": [],
+                    }
+                ],
+                "classes": [],
+            },
+        },
+        dependencies={
+            "main.py": ["validation.py"],
+            "validation.py": ["normalization.py"],
+            "normalization.py": [],
+        },
+    )
+
+    assistant.ask(
+        context=context,
+        user_request="Explain calculate_total",
+    )
+
+    assert provider.last_prompt is not None
+    assert "calculate_total" in provider.last_prompt
+    assert "validate_price" in provider.last_prompt
+    assert "normalize_price" in provider.last_prompt
+    assert "round(price, 2)" in provider.last_prompt

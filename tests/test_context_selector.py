@@ -493,3 +493,163 @@ def test_select_called_functions_finds_imported_function(tmp_path):
     assert results[0]["file"] == "helpers.py"
     assert results[0]["function"]["name"] == "validate_price"
     assert "Invalid price" in results[0]["code"]
+
+
+
+def test_select_called_functions_finds_transitive_dependencies(tmp_path):
+    from repopilot.context import RepositoryContext
+    from repopilot.context_selector import (
+        select_function,
+        select_called_functions,
+    )
+
+    main_file = tmp_path / "main.py"
+    validation_file = tmp_path / "validation.py"
+    normalization_file = tmp_path / "normalization.py"
+
+    main_file.write_text(
+        "from validation import validate_price\n"
+        "\n"
+        "def calculate_total(price):\n"
+        "    validate_price(price)\n",
+        encoding="utf-8",
+    )
+
+    validation_file.write_text(
+        "from normalization import normalize_price\n"
+        "\n"
+        "def validate_price(price):\n"
+        "    normalize_price(price)\n",
+        encoding="utf-8",
+    )
+
+    normalization_file.write_text(
+        "def normalize_price(price):\n"
+        "    return round(price, 2)\n",
+        encoding="utf-8",
+    )
+
+    context = RepositoryContext(
+        project_path=tmp_path,
+        analysis={
+            "main.py": {
+                "functions": [
+                    {
+                        "name": "calculate_total",
+                        "line": 3,
+                        "end_line": 4,
+                        "calls": ["validate_price"],
+                    }
+                ],
+                "classes": [],
+            },
+            "validation.py": {
+                "functions": [
+                    {
+                        "name": "validate_price",
+                        "line": 3,
+                        "end_line": 4,
+                        "calls": ["normalize_price"],
+                    }
+                ],
+                "classes": [],
+            },
+            "normalization.py": {
+                "functions": [
+                    {
+                        "name": "normalize_price",
+                        "line": 1,
+                        "end_line": 2,
+                        "calls": [],
+                    }
+                ],
+                "classes": [],
+            },
+        },
+        dependencies={
+            "main.py": ["validation.py"],
+            "validation.py": ["normalization.py"],
+            "normalization.py": [],
+        },
+    )
+
+    selected = select_function(context, "calculate_total")
+    assert len(selected) == 1
+
+    dependencies = select_called_functions(context, selected[0])
+
+    dependency_names = [
+        item["function"]["name"]
+        for item in dependencies
+    ]
+
+    assert "validate_price" in dependency_names
+    assert "normalize_price" in dependency_names
+    assert len(dependencies) == 2
+
+
+def test_select_called_functions_handles_circular_dependencies(tmp_path):
+    from repopilot.context import RepositoryContext
+    from repopilot.context_selector import (
+        select_function,
+        select_called_functions,
+    )
+
+    main_file = tmp_path / "main.py"
+    helper_file = tmp_path / "helper.py"
+
+    main_file.write_text(
+        "from helper import helper_function\n"
+        "\n"
+        "def main_function():\n"
+        "    helper_function()\n",
+        encoding="utf-8",
+    )
+
+    helper_file.write_text(
+        "from main import main_function\n"
+        "\n"
+        "def helper_function():\n"
+        "    main_function()\n",
+        encoding="utf-8",
+    )
+
+    context = RepositoryContext(
+        project_path=tmp_path,
+        analysis={
+            "main.py": {
+                "functions": [
+                    {
+                        "name": "main_function",
+                        "line": 3,
+                        "end_line": 4,
+                        "calls": ["helper_function"],
+                    }
+                ],
+                "classes": [],
+            },
+            "helper.py": {
+                "functions": [
+                    {
+                        "name": "helper_function",
+                        "line": 3,
+                        "end_line": 4,
+                        "calls": ["main_function"],
+                    }
+                ],
+                "classes": [],
+            },
+        },
+        dependencies={
+            "main.py": ["helper.py"],
+            "helper.py": ["main.py"],
+        },
+    )
+
+    selected = select_function(context, "main_function")
+    assert len(selected) == 1
+
+    dependencies = select_called_functions(context, selected[0])
+
+    assert len(dependencies) == 1
+    assert dependencies[0]["function"]["name"] == "helper_function"
