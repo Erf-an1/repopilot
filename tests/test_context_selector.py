@@ -848,3 +848,45 @@ class Payment:
     }
 
     assert names == {"validate", "save"}
+
+
+
+def test_select_called_functions_finds_inherited_method(tmp_path):
+    from repopilot.context import analyze_repository
+    from repopilot.context_selector import (
+        select_called_functions,
+        select_function,
+    )
+
+    project = tmp_path / "project"
+    project.mkdir()
+
+    (project / "payment.py").write_text(
+        """
+class BasePayment:
+    def validate(self, amount):
+        return amount > 0
+
+
+class Payment(BasePayment):
+    def process(self, amount):
+        if self.validate(amount):
+            return amount
+        return 0
+""",
+        encoding="utf-8",
+    )
+
+    context = analyze_repository(project)
+    selected = select_function(context, "process")
+
+    assert len(selected) == 1
+
+    results = select_called_functions(context, selected[0])
+
+    assert len(results) == 1
+    assert results[0]["function"]["name"] == "validate"
+    assert results[0]["file"] == "payment.py"
+    assert "class BasePayment" in results[0]["code"] or (
+        "def validate" in results[0]["code"]
+    )

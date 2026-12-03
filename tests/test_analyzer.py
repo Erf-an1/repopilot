@@ -383,3 +383,34 @@ def test_class_analysis_includes_end_line(tmp_path):
 
     assert class_info["line"] == 1
     assert class_info["end_line"] == 6
+
+
+def test_analyze_class_extracts_base_classes(tmp_path):
+    from repopilot.analyzer import analyze_python_file
+
+    file_path = tmp_path / "payment.py"
+
+    file_path.write_text(
+        """
+class BasePayment:
+    pass
+
+class Payment(BasePayment):
+    pass
+
+class OnlinePayment(Payment):
+    pass
+""",
+        encoding="utf-8",
+    )
+
+    result = analyze_python_file(file_path)
+
+    classes = {
+        item["name"]: item
+        for item in result["classes"]
+    }
+
+    assert "bases" not in classes["BasePayment"]
+    assert classes["Payment"]["bases"] == ["BasePayment"]
+    assert classes["OnlinePayment"]["bases"] == ["Payment"]

@@ -111,13 +111,27 @@ def _analyze_class(node: ast.ClassDef) -> dict:
         elif isinstance(item, ast.ClassDef):
             classes.append(_analyze_class(item))
 
-    return {
+    bases = []
+
+    for base in node.bases:
+        if isinstance(base, ast.Name):
+            bases.append(base.id)
+
+        elif isinstance(base, ast.Attribute):
+            bases.append(ast.unparse(base))
+
+    result = {
         "name": node.name,
         "line": node.lineno,
         "end_line": node.end_lineno,
         "methods": methods,
         "classes": classes,
     }
+
+    if bases:
+        result["bases"] = bases
+
+    return result
 
 
 def analyze_python_file(file_path: str | Path) -> dict:

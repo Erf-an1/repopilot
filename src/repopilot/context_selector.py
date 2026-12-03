@@ -172,7 +172,7 @@ def select_called_functions(
     context: RepositoryContext,
     selected_function: dict,
 ) -> list[dict]:
-    """Find direct and transitive project function dependencies."""
+    """Find direct, transitive, imported, and inherited dependencies."""
 
     resolved_imports = resolve_project_imports(context.project_path)
 
@@ -180,22 +180,31 @@ def select_called_functions(
     visited = set()
     pending = [selected_function]
 
-    def find_method_owner(source_file, function_info):
-        """Find the class that owns a method."""
-        file_analysis = context.analysis.get(source_file)
+    def find_class(source_file, class_name):
+        file_analysis = context.analysis.get(source_file, {})
 
-        if file_analysis is None:
+        def search_classes(classes):
+            for class_info in classes:
+                if class_info["name"] == class_name:
+                    return class_info
+
+                found = search_classes(class_info.get("classes", []))
+                if found is not None:
+                    return found
+
             return None
+
+        return search_classes(file_analysis.get("classes", []))
+
+    def find_method_owner(source_file, function_info):
+        file_analysis = context.analysis.get(source_file, {})
 
         def search_classes(classes):
             for class_info in classes:
                 for method in class_info.get("methods", []):
                     if (
-                        method is function_info
-                        or (
-                            method.get("name") == function_info.get("name")
-                            and method.get("line") == function_info.get("line")
-                        )
+                        method.get("name") == function_info.get("name")
+                        and method.get("line") == function_info.get("line")
                     ):
                         return class_info
 
@@ -206,6 +215,52 @@ def select_called_functions(
             return None
 
         return search_classes(file_analysis.get("classes", []))
+
+    def find_inherited_method(source_file, owner, method_name, checked=None):
+        """Search for a method in parent classes recursively."""
+        if checked is None:
+            checked = set()
+
+        if owner is None:
+            return None
+
+        owner_key = (source_file, owner["name"])
+
+        if owner_key in checked:
+            return None
+
+        checked.add(owner_key)
+
+        for base_name in owner.get("bases", []):
+            # Resolve simple base class names in the same file.
+            parent = find_class(source_file, base_name)
+
+            if parent is None:
+                continue
+
+            for method in parent.get("methods", []):
+                if method["name"] == method_name:
+                    return {
+                        "file": source_file,
+                        "function": method,
+                        "code": extract_code(
+                            context.project_path / source_file,
+                            method["line"],
+                            method["end_line"],
+                        ),
+                    }
+
+            inherited = find_inherited_method(
+                source_file,
+                parent,
+                method_name,
+                checked,
+            )
+
+            if inherited is not None:
+                return inherited
+
+        return None
 
     def enqueue_dependency(match):
         dependency = match["function"]
@@ -259,7 +314,6 @@ def select_called_functions(
             if call.startswith(("self.", "cls."))
         }
 
-        # Resolve imported dependencies before local functions.
         imported_names = set()
         imported_targets = []
 
@@ -278,16 +332,11 @@ def select_called_functions(
             alias = item["alias"]
             target_functions = set()
 
-            # from module import function [as alias]
             if imported_name != item["module"]:
-                if (
-                    alias in calls
-                    and alias not in class_method_calls
-                ):
+                if alias in calls and alias not in class_method_calls:
                     imported_names.add(alias)
                     target_functions.add(imported_name)
 
-            # import module [as alias]
             else:
                 prefix = alias + "."
 
@@ -297,7 +346,7 @@ def select_called_functions(
 
             imported_targets.append((target_file, target_functions))
 
-        # Find local dependencies, excluding imported name collisions.
+        # Resolve local and inherited class methods.
         for called_name in calls - imported_names:
             for match in select_function(context, called_name):
                 if match["file"] != source_file:
@@ -317,7 +366,32 @@ def select_called_functions(
 
                 enqueue_dependency(match)
 
-        # Add imported dependencies.
+            # If the call is through self/cls and no local method
+            # was found, search the parent classes.
+            if (
+                called_name in class_method_calls
+                and current_owner is not None
+            ):
+                local_method_exists = any(
+                    match["file"] == source_file
+                    and find_method_owner(
+                        match["file"],
+                        match["function"],
+                    ) is current_owner
+                    for match in select_function(context, called_name)
+                )
+
+                if not local_method_exists:
+                    inherited = find_inherited_method(
+                        source_file,
+                        current_owner,
+                        called_name,
+                    )
+
+                    if inherited is not None:
+                        enqueue_dependency(inherited)
+
+        # Resolve imported dependencies.
         for target_file, target_functions in imported_targets:
             for target_name in target_functions:
                 for match in select_function(context, target_name):
