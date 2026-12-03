@@ -10,6 +10,7 @@ from repopilot.context_selector import (
 from repopilot.prompt_builder import build_prompt
 from repopilot.providers.base import AIProvider
 from repopilot.code_proposal import CodeChangeProposal
+from repopilot.target_selector import TargetSelector
 
 
 class RepoPilotAssistant:
@@ -275,5 +276,23 @@ class RepoPilotAssistant:
 
         return proposal.create(
             original_code=original_code,
+            user_request=user_request,
+        )
+    def propose_change_from_request(self, context, user_request):
+        selector = TargetSelector()
+
+        target = selector.select_target(
+            context=context,
+            user_request=user_request,
+        )
+
+        if target is None:
+            raise ValueError(
+                "Could not identify a unique target from the request."
+            )
+
+        return self.propose_change(
+            context=context,
+            target_name=target["name"],
             user_request=user_request,
         )

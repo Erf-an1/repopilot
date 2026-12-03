@@ -664,3 +664,99 @@ def test_assistant_does_not_modify_original_file(tmp_path):
 
     assert result.diff
     assert source_file.read_text(encoding="utf-8") == original_code
+
+
+def test_assistant_proposes_change_from_natural_language_request(tmp_path):
+    original_code = (
+        "def calculate_area(radius):\n"
+        "    return 3.14 * radius ** 2\n"
+    )
+
+    source_file = tmp_path / "geometry.py"
+    source_file.write_text(original_code, encoding="utf-8")
+
+    class ValidCodeProvider:
+        def generate(self, prompt):
+            return (
+                "def calculate_area(radius):\n"
+                "    if radius < 0:\n"
+                "        raise ValueError('Radius cannot be negative')\n"
+                "    return 3.14 * radius ** 2\n"
+            )
+
+    assistant = RepoPilotAssistant(ValidCodeProvider())
+
+    context = RepositoryContext(
+        project_path=tmp_path,
+        analysis={
+            "geometry.py": {
+                "functions": [
+                    {
+                        "name": "calculate_area",
+                        "line": 1,
+                        "end_line": 2,
+                    }
+                ],
+                "classes": [],
+            }
+        },
+    )
+
+    result = assistant.propose_change_from_request(
+        context=context,
+        user_request="Add input validation to calculate_area",
+    )
+
+    assert result.original_code.rstrip("\n") == original_code.rstrip("\n")
+    assert "ValueError" in result.modified_code
+    assert result.diff
+    assert source_file.read_text(encoding="utf-8") == original_code
+
+
+def test_assistant_rejects_ambiguous_natural_language_request(tmp_path):
+    from repopilot.providers.base import AIProvider
+
+    class RecordingProvider(AIProvider):
+        def __init__(self):
+            self.last_prompt = None
+
+        def generate(self, prompt):
+            self.last_prompt = prompt
+            return ""
+
+    provider = RecordingProvider()
+    assistant = RepoPilotAssistant(provider)
+
+    context = RepositoryContext(
+        project_path=tmp_path,
+        analysis={
+            "circle.py": {
+                "functions": [
+                    {
+                        "name": "calculate_area",
+                        "line": 1,
+                        "end_line": 2,
+                    }
+                ],
+                "classes": [],
+            },
+            "rectangle.py": {
+                "functions": [
+                    {
+                        "name": "calculate_area",
+                        "line": 1,
+                        "end_line": 2,
+                    }
+                ],
+                "classes": [],
+            },
+        },
+    )
+
+    with pytest.raises(ValueError, match="unique target"):
+        assistant.propose_change_from_request(
+            context=context,
+            user_request="Add validation to calculate_area",
+        )
+
+    assert provider.last_prompt is None
