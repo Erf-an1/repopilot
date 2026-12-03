@@ -756,3 +756,49 @@ def test_select_called_functions_finds_multiple_dependencies_in_same_file(
     names = {item["function"]["name"] for item in results}
 
     assert names == {"validate_price", "add_tax"}
+
+
+
+def test_select_called_functions_prefers_imported_function_over_local_name(
+    tmp_path,
+):
+    from repopilot.context import analyze_repository
+    from repopilot.context_selector import (
+        select_called_functions,
+        select_function,
+    )
+
+    project = tmp_path / "project"
+    project.mkdir()
+
+    (project / "main.py").write_text(
+        """
+from payments import validate
+
+def validate(value):
+    return value
+
+def process_payment(value):
+    return validate(value)
+""",
+        encoding="utf-8",
+    )
+
+    (project / "payments.py").write_text(
+        """
+def validate(value):
+    return max(value, 0)
+""",
+        encoding="utf-8",
+    )
+
+    context = analyze_repository(project)
+    selected = select_function(context, "process_payment")
+
+    assert len(selected) == 1
+
+    results = select_called_functions(context, selected[0])
+
+    assert len(results) == 1
+    assert results[0]["file"].endswith("payments.py")
+    assert results[0]["function"]["name"] == "validate"

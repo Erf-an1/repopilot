@@ -168,18 +168,11 @@ def select_class(
     return results
 
 
-
-
 def select_called_functions(
     context: RepositoryContext,
     selected_function: dict,
 ) -> list[dict]:
-    """Find direct and transitive project functions called by a function.
-
-    Dependencies can be defined in the same file or imported from another
-    project module. A queue is used to traverse the dependency chain, while
-    ``visited`` prevents circular imports/calls from causing repeated work.
-    """
+    """Find direct and transitive project functions called by a function."""
     resolved_imports = resolve_project_imports(context.project_path)
 
     results = []
@@ -227,45 +220,63 @@ def select_called_functions(
         visited.add(current_key)
 
         calls = set(function_info.get("calls", []))
-        qualified_calls = set(function_info.get("qualified_calls", []))
+        qualified_calls = set(
+            function_info.get("qualified_calls", [])
+        )
 
-        # First find functions declared in the same source file.
-        for called_name in calls:
-            for match in select_function(context, called_name):
-                if match["file"] == source_file:
-                    enqueue_dependency(match)
+        # Find imports used by the current function.
+        imported_names = set()
+        imported_modules = {}
 
-        # Then resolve calls made through project imports.
         for item in resolved_imports:
-            if item["source_file"] != source_file:
-                continue
-
-            if item["status"] != "resolved":
-                continue
-
-            target_file = item["target_file"]
-            if target_file is None:
+            if (
+                item["source_file"] != source_file
+                or item["status"] != "resolved"
+                or item["target_file"] is None
+            ):
                 continue
 
             imported_name = item["imported_name"]
             alias = item["alias"]
-            target_functions = set()
 
-            # ``from module import function [as alias]``
+            # from module import function
             if imported_name != item["module"]:
                 if alias in calls:
-                    target_functions.add(imported_name)
+                    imported_names.add(alias)
 
-            # ``import module [as alias]``
+                    matches = select_function(
+                        context,
+                        imported_name,
+                    )
+
+                    for match in matches:
+                        if match["file"] == item["target_file"]:
+                            enqueue_dependency(match)
+
+            # import module as alias
             else:
-                prefix = alias + "."
-                for call in qualified_calls:
-                    if call.startswith(prefix):
-                        target_functions.add(call[len(prefix):])
+                imported_modules[alias] = item["target_file"]
 
-            for target_name in target_functions:
-                for match in select_function(context, target_name):
-                    if match["file"] == target_file:
-                        enqueue_dependency(match)
+        # Resolve module-qualified calls.
+        for call in qualified_calls:
+            if "." not in call:
+                continue
+
+            module_alias, function_name = call.split(".", 1)
+            target_file = imported_modules.get(module_alias)
+
+            if target_file is None:
+                continue
+
+            for match in select_function(context, function_name):
+                if match["file"] == target_file:
+                    enqueue_dependency(match)
+
+        # Resolve local functions only when they are not imported.
+        for called_name in calls - imported_names:
+            for match in select_function(context, called_name):
+                if match["file"] == source_file:
+                    enqueue_dependency(match)
 
     return results
+
