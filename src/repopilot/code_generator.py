@@ -1,8 +1,66 @@
+
 class CodeGenerator:
     def __init__(self, provider):
         self.provider = provider
 
-    def generate(self, original_code: str, user_request: str) -> str:
+    
+    def _clean_response(
+        self,
+        response: str,
+        supporting_context: str = "",
+    ) -> str:
+        """Remove Markdown fences and imports already present in context."""
+        if not isinstance(response, str):
+            raise ValueError("AI response must be a string.")
+
+        lines = response.strip().splitlines()
+
+        if (
+            len(lines) >= 2
+            and lines[0].strip().startswith("```")
+            and lines[-1].strip() == "```"
+        ):
+            lines = lines[1:-1]
+
+        cleaned_code = "\n".join(lines).strip()
+
+        if not supporting_context:
+            return cleaned_code
+
+        import ast
+
+        try:
+            context_tree = ast.parse(supporting_context)
+            generated_tree = ast.parse(cleaned_code)
+        except SyntaxError:
+            return cleaned_code
+
+        existing_imports = {
+            ast.dump(node, include_attributes=False)
+            for node in context_tree.body
+            if isinstance(node, (ast.Import, ast.ImportFrom))
+        }
+
+        lines_to_remove = set()
+
+        for node in generated_tree.body:
+            if isinstance(node, (ast.Import, ast.ImportFrom)):
+                if ast.dump(node, include_attributes=False) in existing_imports:
+                    for line_number in range(node.lineno, node.end_lineno + 1):
+                        lines_to_remove.add(line_number)
+
+        return "\n".join(
+            line
+            for index, line in enumerate(cleaned_code.splitlines(), start=1)
+            if index not in lines_to_remove
+        ).strip()
+
+    def generate(
+        self,
+        original_code: str,
+        user_request: str,
+        supporting_context: str = "",
+    ) -> str:
         if not isinstance(original_code, str) or not original_code.strip():
             raise ValueError("Original code cannot be empty.")
 
@@ -12,19 +70,27 @@ class CodeGenerator:
         prompt = f"""
 You are an AI software engineering assistant.
 
-Your task is to modify the provided code according to the user's request.
+Your task is to modify the provided target code according to the user's request.
 
-Original Code:
+Supporting Context:
+{supporting_context or "No additional context provided."}
+
+Original Target Code:
 {original_code}
 
 User Request:
 {user_request}
 
 Instructions:
-- Return the complete modified code.
+- Return the complete modified target code.
 - Preserve existing behavior unless the request requires changing it.
+- Use the supporting context to understand existing imports and names.
+- Do not add imports that are already present in the supporting context.
+- Do not include supporting context in the returned code.
+- Do not modify code outside the provided target.
 - Do not include explanations or Markdown code fences.
 - Return only the modified source code.
 """
 
-        return self.provider.generate(prompt)
+        response = self.provider.generate(prompt)
+        return self._clean_response(response, supporting_context)

@@ -9,7 +9,11 @@ from repopilot.providers.factory import get_provider
 
 def interactive_chat(context, assistant):
     print("\nRepoPilot Assistant")
-    print("Type 'exit' or 'quit' to leave.\n")
+    print("Commands:")
+    print("  /change <request> - Generate a code change proposal")
+    print("  /ask <request>    - Ask the AI a question")
+    print("  /help             - Show commands")
+    print("  exit              - Leave the assistant\n")
 
     while True:
         try:
@@ -22,9 +26,43 @@ def interactive_chat(context, assistant):
             if not user_request:
                 continue
 
+            if user_request.lower() == "/help":
+                print("\nAvailable commands:")
+                print("/change <request> - Generate a code change proposal")
+                print("/ask <request> - Ask the AI a question")
+                print("exit - Leave the assistant\n")
+                continue
+
             try:
-                response = assistant.ask(context, user_request)
-                print(f"\nRepoPilot: {response}\n")
+                if user_request.startswith("/change"):
+                    request = user_request[len("/change"):].strip()
+
+                    if not request:
+                        print("\nUsage: /change <request>\n")
+                        continue
+
+                    result = assistant.propose_change_from_request(
+                        context,
+                        request,
+                    )
+
+                    print("\nProposed changes:\n")
+                    print(result.diff or "No changes were generated.")
+                    print("\nOriginal files were not modified.\n")
+
+                elif user_request.startswith("/ask"):
+                    request = user_request[len("/ask"):].strip()
+
+                    if not request:
+                        print("\nUsage: /ask <request>\n")
+                        continue
+
+                    response = assistant.ask(context, request)
+                    print(f"\nRepoPilot: {response}\n")
+
+                else:
+                    response = assistant.ask(context, user_request)
+                    print(f"\nRepoPilot: {response}\n")
 
             except Exception as error:
                 print(f"\nError: {error}\n")

@@ -216,31 +216,24 @@ def select_called_functions(
 
         return search_classes(file_analysis.get("classes", []))
 
-    def find_inherited_method(source_file, owner, method_name, checked=None):
-        """Search for inherited methods across files recursively."""
-
+    def find_inherited_method(
+        source_file,
+        owner,
+        method_name,
+        checked=None,
+    ):
         if checked is None:
             checked = set()
 
-        if owner is None:
-            return None
+        for base_reference in owner.get("bases", []):
+            target_file = source_file
+            base_class_name = base_reference
 
-        owner_key = (source_file, owner["name"])
+            # First, search for the parent class in the same file.
+            base_class = find_class(source_file, base_reference)
 
-        if owner_key in checked:
-            return None
-
-        checked.add(owner_key)
-
-        for base_name in owner.get("bases", []):
-            parent_file = source_file
-            parent_name = base_name
-
-            # First, check whether the parent class is in the same file.
-            parent = find_class(source_file, base_name)
-
-            # If not, resolve the parent through imports.
-            if parent is None:
+            # If it is not in the same file, resolve its import.
+            if base_class is None:
                 for item in resolved_imports:
                     if (
                         item["source_file"] != source_file
@@ -251,48 +244,55 @@ def select_called_functions(
 
                     imported_name = item["imported_name"]
                     alias = item["alias"]
-                    module = item["module"]
 
-                    # Example:
-                    # from base import BasePayment
-                    if imported_name != module and base_name == alias:
-                        parent_file = item["target_file"]
-                        parent_name = imported_name
+                    # Example: from base import BasePayment as BP
+                    if (
+                        imported_name != item["module"]
+                        and alias == base_reference
+                    ):
+                        target_file = item["target_file"]
+                        base_class_name = imported_name
                         break
 
-                    # Example:
-                    # import base as b
+                    # Example: import base as b
                     # class Payment(b.BasePayment):
-                    if imported_name == module:
+                    elif imported_name == item["module"]:
                         prefix = alias + "."
 
-                        if base_name.startswith(prefix):
-                            parent_file = item["target_file"]
-                            parent_name = base_name[len(prefix):]
+                        if base_reference.startswith(prefix):
+                            target_file = item["target_file"]
+                            base_class_name = base_reference[len(prefix):]
                             break
 
-                parent = find_class(parent_file, parent_name)
+                base_class = find_class(
+                    target_file,
+                    base_class_name,
+                )
 
-            if parent is None:
+            if base_class is None:
                 continue
 
-            # Check methods defined directly in the parent.
-            for method in parent.get("methods", []):
+            class_key = (target_file, base_class_name)
+
+            if class_key in checked:
+                continue
+
+            checked.add(class_key)
+
+            # Check whether this parent class defines the method.
+            for method in base_class.get("methods", []):
                 if method["name"] == method_name:
-                    return {
-                        "file": parent_file,
-                        "function": method,
-                        "code": extract_code(
-                            context.project_path / parent_file,
-                            method["line"],
-                            method["end_line"],
-                        ),
-                    }
+                    for match in select_function(context, method_name):
+                        if (
+                            match["file"] == target_file
+                            and match["function"].get("line") == method.get("line")
+                        ):
+                            return match
 
             # Continue searching through the parent's own ancestors.
             inherited = find_inherited_method(
-                parent_file,
-                parent,
+                target_file,
+                base_class,
                 method_name,
                 checked,
             )
@@ -301,6 +301,7 @@ def select_called_functions(
                 return inherited
 
         return None
+
 
     def enqueue_dependency(match):
         dependency = match["function"]

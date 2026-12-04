@@ -176,3 +176,66 @@ def test_main_uses_selected_provider(
     ])
 
     assert selected_providers == ["lm_studio"]
+
+
+
+def test_interactive_chat_generates_change_proposal(
+    tmp_path,
+    capsys,
+    monkeypatch,
+):
+    from types import SimpleNamespace
+    from repopilot import __main__ as cli
+
+    (tmp_path / "main.py").write_text(
+        "def hello():\n"
+        "    return 'hello'\n",
+        encoding="utf-8",
+    )
+
+    class FakeAssistant:
+        def __init__(self, provider):
+            pass
+
+        def propose_change_from_request(self, context, request):
+            assert request == "Improve the hello function"
+
+            return SimpleNamespace(
+                diff="--- original\n+++ proposed\n-return 'hello'\n+return 'Hello World'"
+            )
+
+    monkeypatch.setattr(
+        cli,
+        "get_provider",
+        lambda name: name,
+    )
+
+    monkeypatch.setattr(
+        cli,
+        "RepoPilotAssistant",
+        FakeAssistant,
+    )
+
+    inputs = iter([
+        "/change Improve the hello function",
+        "exit",
+    ])
+
+    monkeypatch.setattr(
+        "builtins.input",
+        lambda prompt="": next(inputs),
+    )
+
+    result = cli.main([
+        str(tmp_path),
+        "--provider",
+        "mock",
+        "--chat",
+    ])
+
+    captured = capsys.readouterr()
+
+    assert result == 0
+    assert "Proposed changes:" in captured.out
+    assert "return 'Hello World'" in captured.out
+    assert "Original files were not modified." in captured.out

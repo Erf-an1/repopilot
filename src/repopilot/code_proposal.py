@@ -16,10 +16,12 @@ class CodeChangeProposal:
     def __init__(self, provider):
         self.code_generator = CodeGenerator(provider)
 
+    
     def create(
         self,
         original_code: str,
         user_request: str,
+        supporting_context: str = "",
     ) -> CodeProposalResult:
         if not isinstance(original_code, str) or not original_code.strip():
             raise ValueError("Original code cannot be empty.")
@@ -30,6 +32,7 @@ class CodeChangeProposal:
         modified_code = self.code_generator.generate(
             original_code=original_code,
             user_request=user_request,
+            supporting_context=supporting_context,
         )
 
         if not validate_python_code(modified_code):

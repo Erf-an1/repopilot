@@ -1,5 +1,6 @@
 
 import re
+import ast
 
 from repopilot.context import RepositoryContext
 from repopilot.context_selector import (
@@ -17,6 +18,26 @@ from repopilot.target_selector import TargetSelector
 class RepoPilotAssistant:
     def __init__(self, provider: AIProvider):
         self.provider = provider
+
+    def _extract_import_context(self, context, relative_path):
+        file_path = context.project_path / relative_path
+
+        try:
+            source = file_path.read_text(encoding="utf-8")
+            tree = ast.parse(source)
+        except (OSError, SyntaxError, UnicodeDecodeError):
+            return ""
+
+        imports = []
+
+        for node in tree.body:
+            if isinstance(node, (ast.Import, ast.ImportFrom)):
+                import_code = ast.get_source_segment(source, node)
+
+                if import_code:
+                    imports.append(import_code)
+
+        return "\n".join(imports)
 
     def _name_matches_request(
         self,
@@ -285,13 +306,20 @@ class RepoPilotAssistant:
             )
 
         original_code = matches[0]["code"]
+        relative_path = matches[0]["file"]
+
+        supporting_context = self._extract_import_context(
+            context,
+            relative_path,
+        )
 
         proposal = CodeChangeProposal(self.provider)
 
         return proposal.create(
             original_code=original_code,
             user_request=user_request,
-        )
+            supporting_context=supporting_context,
+)
     def propose_change_from_request(self, context, user_request):
         selector = TargetSelector()
 

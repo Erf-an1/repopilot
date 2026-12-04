@@ -43,3 +43,52 @@ def test_code_generator_rejects_empty_request():
         pass
     else:
         assert False, "Expected ValueError"
+
+
+def test_code_generator_includes_supporting_context():
+    class RecordingProvider:
+        def __init__(self):
+            self.prompt = None
+
+        def generate(self, prompt):
+            self.prompt = prompt
+            return "def calculate_area(radius):\n    return radius"
+
+    provider = RecordingProvider()
+    generator = CodeGenerator(provider)
+
+    generator.generate(
+        original_code="def calculate_area(radius):\n    return radius",
+        user_request="Add validation",
+        supporting_context="import math",
+    )
+
+    assert "import math" in provider.prompt
+    assert "Do not add imports that are already present" in provider.prompt
+
+
+def test_code_generator_removes_duplicate_imports():
+    class FakeProvider:
+        def generate(self, prompt):
+            return (
+                "import math\n\n"
+                "def calculate_area(radius):\n"
+                "    if radius < 0:\n"
+                "        raise ValueError('Invalid radius')\n"
+                "    return math.pi * radius ** 2"
+            )
+
+    generator = CodeGenerator(FakeProvider())
+
+    result = generator.generate(
+        original_code=(
+            "def calculate_area(radius):\n"
+            "    return math.pi * radius ** 2"
+        ),
+        user_request="Add validation",
+        supporting_context="import math",
+    )
+
+    assert result.startswith("def calculate_area")
+    assert "import math" not in result
+    assert "ValueError" in result
