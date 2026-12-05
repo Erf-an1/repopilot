@@ -2,7 +2,7 @@
 import re
 import ast
 
-from repopilot.context import RepositoryContext
+from repopilot.context import RepositoryContext, analyze_repository
 from repopilot.context_selector import (
     select_function,
     select_class,
@@ -402,6 +402,14 @@ class RepoPilotAssistant:
         )
 
         self.pending_change = None
+        # Refresh repository analysis after applying the change.
+        updated_context = analyze_repository(context.project_path)
+
+        context.files = updated_context.files
+        context.analysis = updated_context.analysis
+        context.dependencies = updated_context.dependencies
+        context.cycles = updated_context.cycles
+        context.errors = updated_context.errors
         return change["file_path"]
 
 

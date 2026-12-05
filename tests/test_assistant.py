@@ -1053,3 +1053,21 @@ def test_assistant_rejects_stale_file_when_applying(tmp_path):
 
     assert source_file.read_text(encoding="utf-8") == changed_content
     assert assistant.pending_change is not None
+
+
+def test_assistant_refreshes_context_after_applying_change(tmp_path):
+    assistant, context, source_file, _ = (
+        _create_pending_change_test_setup(tmp_path)
+    )
+
+    assistant.propose_change_from_request(
+        context,
+        "Add validation to calculate_area",
+    )
+
+    assistant.apply_pending_change(context)
+
+    function = context.analysis["geometry.py"]["functions"][0]
+
+    assert function["name"] == "calculate_area"
+    assert function["end_line"] == 4
