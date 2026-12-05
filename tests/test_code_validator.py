@@ -31,3 +31,12 @@ class User:
 """
 
     assert validate_python_code(code) is True
+
+
+def test_valid_indented_method_code():
+    code = (
+        "    def calculate_area(self, radius):\n"
+        "        return radius * radius"
+    )
+
+    assert validate_python_code(code) is True

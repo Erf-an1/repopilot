@@ -89,3 +89,39 @@ def test_proposal_accepts_valid_generated_code():
 
     assert result.modified_code.startswith("def add(a: int")
     assert result.diff != ""
+
+
+def test_proposal_rejects_renamed_function():
+    class FakeProvider:
+        def generate(self, prompt):
+            return "def calculate_volume(radius):\n    return radius ** 3"
+
+    proposal = CodeChangeProposal(FakeProvider())
+
+    try:
+        proposal.create(
+            original_code="def calculate_area(radius):\n    return radius ** 2",
+            user_request="Modify calculate_area",
+        )
+    except ValueError as error:
+        assert "target structure" in str(error).lower()
+    else:
+        assert False, "Expected ValueError for renamed function"
+
+
+def test_proposal_rejects_changed_target_type():
+    class FakeProvider:
+        def generate(self, prompt):
+            return "class calculate_area:\n    pass"
+
+    proposal = CodeChangeProposal(FakeProvider())
+
+    try:
+        proposal.create(
+            original_code="def calculate_area(radius):\n    return radius ** 2",
+            user_request="Modify calculate_area",
+        )
+    except ValueError as error:
+        assert "target structure" in str(error).lower()
+    else:
+        assert False, "Expected ValueError for changed target type"

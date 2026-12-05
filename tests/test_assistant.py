@@ -934,3 +934,122 @@ def test_assistant_includes_transitive_dependencies(tmp_path):
     assert "validate_price" in provider.last_prompt
     assert "normalize_price" in provider.last_prompt
     assert "round(price, 2)" in provider.last_prompt
+
+
+
+def _create_pending_change_test_setup(tmp_path):
+    original_code = (
+        "def calculate_area(radius):\n"
+        "    return 3.14 * radius ** 2\n"
+    )
+
+    source_file = tmp_path / "geometry.py"
+    source_file.write_text(original_code, encoding="utf-8")
+
+    class ValidCodeProvider(AIProvider):
+        def generate(self, prompt: str) -> str:
+            return (
+                "def calculate_area(radius):\n"
+                "    if radius < 0:\n"
+                "        raise ValueError('Radius cannot be negative')\n"
+                "    return 3.14 * radius ** 2"
+            )
+
+    context = RepositoryContext(
+        project_path=tmp_path,
+        analysis={
+            "geometry.py": {
+                "functions": [
+                    {
+                        "name": "calculate_area",
+                        "line": 1,
+                        "end_line": 2,
+                    }
+                ],
+                "classes": [],
+            }
+        },
+    )
+
+    assistant = RepoPilotAssistant(ValidCodeProvider())
+
+    return assistant, context, source_file, original_code
+
+
+def test_assistant_apply_pending_change(tmp_path):
+    assistant, context, source_file, original_code = (
+        _create_pending_change_test_setup(tmp_path)
+    )
+
+    assistant.propose_change_from_request(
+        context,
+        "Add validation to calculate_area",
+    )
+
+    assert source_file.read_text(encoding="utf-8") == original_code
+    assert assistant.pending_change is not None
+
+    applied_path = assistant.apply_pending_change(context)
+
+    updated_code = source_file.read_text(encoding="utf-8")
+
+    assert applied_path == "geometry.py"
+    assert "raise ValueError" in updated_code
+    assert assistant.pending_change is None
+
+
+def test_assistant_reject_pending_change(tmp_path):
+    assistant, context, source_file, original_code = (
+        _create_pending_change_test_setup(tmp_path)
+    )
+
+    assistant.propose_change_from_request(
+        context,
+        "Add validation to calculate_area",
+    )
+
+    assistant.reject_pending_change()
+
+    assert source_file.read_text(encoding="utf-8") == original_code
+    assert assistant.pending_change is None
+
+
+def test_assistant_rejects_second_pending_proposal(tmp_path):
+    assistant, context, _, _ = _create_pending_change_test_setup(tmp_path)
+
+    assistant.propose_change_from_request(
+        context,
+        "Add validation to calculate_area",
+    )
+
+    with pytest.raises(ValueError, match="pending change"):
+        assistant.propose_change_from_request(
+            context,
+            "Add another validation to calculate_area",
+        )
+
+
+def test_assistant_rejects_stale_file_when_applying(tmp_path):
+    assistant, context, source_file, _ = (
+        _create_pending_change_test_setup(tmp_path)
+    )
+
+    assistant.propose_change_from_request(
+        context,
+        "Add validation to calculate_area",
+    )
+
+    changed_content = (
+        "def calculate_area(radius):\n"
+        "    return radius * radius\n"
+    )
+    source_file.write_text(changed_content, encoding="utf-8")
+
+    with pytest.raises(
+        RuntimeError,
+        match="File has changed since the proposal was created",
+    ):
+        assistant.apply_pending_change(context)
+
+    assert source_file.read_text(encoding="utf-8") == changed_content
+    assert assistant.pending_change is not None

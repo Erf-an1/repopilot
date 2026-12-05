@@ -13,11 +13,13 @@ from repopilot.prompt_builder import build_prompt
 from repopilot.providers.base import AIProvider
 from repopilot.code_proposal import CodeChangeProposal
 from repopilot.target_selector import TargetSelector
-
+from pathlib import Path
+from repopilot.change_applier import ChangeApplier
 
 class RepoPilotAssistant:
     def __init__(self, provider: AIProvider):
         self.provider = provider
+        self.pending_change = None
 
     def _extract_import_context(self, context, relative_path):
         file_path = context.project_path / relative_path
@@ -321,8 +323,12 @@ class RepoPilotAssistant:
             supporting_context=supporting_context,
 )
     def propose_change_from_request(self, context, user_request):
-        selector = TargetSelector()
+        if self.pending_change is not None:
+            raise ValueError(
+                "There is already a pending change. Apply or reject it first."
+            )
 
+        selector = TargetSelector()
         target = selector.select_target(
             context=context,
             user_request=user_request,
@@ -330,11 +336,77 @@ class RepoPilotAssistant:
 
         if target is None:
             raise ValueError(
-                "Could not identify a unique target from the request."
+                "Could not identify a unique target for this request."
             )
 
-        return self.propose_change(
-            context=context,
-            target_name=target["name"],
-            user_request=user_request,
+        relative_path = target["file"]
+        metadata = target["metadata"]
+
+        start_line = metadata.get("line")
+        end_line = metadata.get("end_line")
+
+        if not isinstance(start_line, int) or not isinstance(end_line, int):
+            raise ValueError("Target line information is missing.")
+
+        file_path = Path(context.project_path) / relative_path
+
+        if not file_path.is_file():
+            raise FileNotFoundError(
+                f"Target file not found: {relative_path}"
+            )
+
+        # Keep the original line endings for ChangeApplier.
+        original_content = file_path.read_bytes().decode("utf-8")
+
+        lines = original_content.splitlines()
+        original_code = "\n".join(
+            lines[start_line - 1:end_line]
         )
+
+        supporting_context = self._extract_import_context(
+            context,
+            relative_path,
+        )
+
+        proposal = CodeChangeProposal(self.provider)
+
+        result = proposal.create(
+            original_code=original_code,
+            user_request=user_request,
+            supporting_context=supporting_context,
+        )
+
+        self.pending_change = {
+            "file_path": relative_path,
+            "original_content": original_content,
+            "modified_target": result.modified_code,
+            "start_line": start_line,
+            "end_line": end_line,
+        }
+
+        return result
+    def apply_pending_change(self, context):
+        if self.pending_change is None:
+            raise ValueError("There is no pending change to apply.")
+
+        change = self.pending_change
+
+        applier = ChangeApplier(context.project_path)
+
+        applier.apply(
+            file_path=change["file_path"],
+            original_content=change["original_content"],
+            modified_target=change["modified_target"],
+            start_line=change["start_line"],
+            end_line=change["end_line"],
+        )
+
+        self.pending_change = None
+        return change["file_path"]
+
+
+    def reject_pending_change(self):
+        if self.pending_change is None:
+            raise ValueError("There is no pending change to reject.")
+
+        self.pending_change = None

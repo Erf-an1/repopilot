@@ -92,3 +92,28 @@ def test_code_generator_removes_duplicate_imports():
     assert result.startswith("def calculate_area")
     assert "import math" not in result
     assert "ValueError" in result
+
+
+def test_code_generator_preserves_method_indentation():
+    class FakeProvider:
+        def generate(self, prompt):
+            return (
+                "def calculate_area(self, radius):\n"
+                "    if radius < 0:\n"
+                "        raise ValueError('Invalid radius')\n"
+                "    return radius * radius"
+            )
+
+    generator = CodeGenerator(FakeProvider())
+
+    result = generator.generate(
+        original_code=(
+            "    def calculate_area(self, radius):\n"
+            "        return radius * radius"
+        ),
+        user_request="Add negative radius validation",
+    )
+
+    assert result.startswith("    def calculate_area")
+    assert "        if radius < 0:" in result
+    assert "            raise ValueError" in result

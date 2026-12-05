@@ -1,3 +1,4 @@
+
 import re
 
 from repopilot.context import RepositoryContext
@@ -18,23 +19,27 @@ class TargetSelector:
             return None
 
         request_words = self._tokenize(user_request)
-
         scored_candidates = []
 
         for candidate in candidates:
-            name = candidate["name"]
-            name_words = self._tokenize(name)
-
-            score = 0
-
-            if name.lower() in user_request.lower():
-                score += 10
+            name_words = self._tokenize(candidate["name"])
 
             matching_words = set(name_words) & set(request_words)
-            score += len(matching_words) * 3
 
-            if score > 0:
-                scored_candidates.append((score, candidate))
+            if not matching_words:
+                continue
+
+            if len(name_words) > 1 and not set(name_words).issubset(
+                set(request_words)
+            ):
+                continue
+
+            score = len(matching_words) * 3
+
+            if self._contains_phrase(request_words, name_words):
+                score += 10
+
+            scored_candidates.append((score, candidate))
 
         if not scored_candidates:
             return None
@@ -84,4 +89,18 @@ class TargetSelector:
 
     @staticmethod
     def _tokenize(text: str) -> list[str]:
-        return re.findall(r"[a-zA-Z_][a-zA-Z0-9_]*", text.lower())
+        return re.findall(r"[a-zA-Z0-9]+", text.lower())
+
+    @staticmethod
+    def _contains_phrase(
+        request_words: list[str],
+        name_words: list[str],
+    ) -> bool:
+        if not name_words or len(name_words) > len(request_words):
+            return False
+
+        for index in range(len(request_words) - len(name_words) + 1):
+            if request_words[index:index + len(name_words)] == name_words:
+                return True
+
+        return False

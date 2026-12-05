@@ -12,6 +12,8 @@ def interactive_chat(context, assistant):
     print("Commands:")
     print("  /change <request> - Generate a code change proposal")
     print("  /ask <request>    - Ask the AI a question")
+    print("  /apply            - Apply the pending change")
+    print("  /reject           - Reject the pending change")
     print("  /help             - Show commands")
     print("  exit              - Leave the assistant\n")
 
@@ -30,6 +32,8 @@ def interactive_chat(context, assistant):
                 print("\nAvailable commands:")
                 print("/change <request> - Generate a code change proposal")
                 print("/ask <request> - Ask the AI a question")
+                print("/apply - Apply the pending change")
+                print("/reject - Reject the pending change")
                 print("exit - Leave the assistant\n")
                 continue
 
@@ -48,7 +52,22 @@ def interactive_chat(context, assistant):
 
                     print("\nProposed changes:\n")
                     print(result.diff or "No changes were generated.")
-                    print("\nOriginal files were not modified.\n")
+                    print("\nOriginal files were not modified.")
+                    print("Use /apply to apply or /reject to discard.\n")
+
+                elif user_request.lower() == "/apply":
+                    applied_path = assistant.apply_pending_change(context)
+                    print(
+                        f"\nChanges applied successfully to: "
+                        f"{applied_path}\n"
+                    )
+
+                elif user_request.lower() == "/reject":
+                    assistant.reject_pending_change()
+                    print(
+                        "\nPending change rejected. "
+                        "No files were modified.\n"
+                    )
 
                 elif user_request.startswith("/ask"):
                     request = user_request[len("/ask"):].strip()

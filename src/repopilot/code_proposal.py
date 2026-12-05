@@ -1,7 +1,10 @@
 from dataclasses import dataclass
 
 from repopilot.code_generator import CodeGenerator
-from repopilot.code_validator import validate_python_code
+from repopilot.code_validator import (
+    validate_python_code,
+    validate_target_structure,
+)
 from repopilot.diff_generator import generate_diff
 
 
@@ -37,6 +40,9 @@ class CodeChangeProposal:
 
         if not validate_python_code(modified_code):
             raise ValueError("AI generated invalid Python code.")
+
+        if not validate_target_structure(original_code, modified_code):
+            raise ValueError("AI generated code with invalid target structure.")
 
         diff = generate_diff(original_code, modified_code)
 

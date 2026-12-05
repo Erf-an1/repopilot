@@ -131,4 +131,119 @@ def test_selector_finds_class_by_name_in_request():
 
     assert result is not None
     assert result["name"] == "Circle"
-    assert result["type"] == "class"   
+    assert result["type"] == "class"
+def test_selector_finds_snake_case_name_from_separate_words(tmp_path):
+    context = RepositoryContext(
+        project_path=tmp_path,
+        analysis={
+            "geometry.py": {
+                "functions": [
+                    {
+                        "name": "calculate_area",
+                        "line": 1,
+                        "end_line": 3,
+                    },
+                    {
+                        "name": "calculate_diameter",
+                        "line": 5,
+                        "end_line": 7,
+                    },
+                ],
+                "classes": [],
+            }
+        },
+    )
+
+    result = TargetSelector().select_target(
+        context,
+        "calculate area should reject negative radius",
+    )
+
+    assert result is not None
+    assert result["name"] == "calculate_area"
+
+
+def test_selector_does_not_match_name_inside_another_word(tmp_path):
+    context = RepositoryContext(
+        project_path=tmp_path,
+        analysis={
+            "validation.py": {
+                "functions": [
+                    {
+                        "name": "add",
+                        "line": 1,
+                        "end_line": 2,
+                    },
+                ],
+                "classes": [],
+            }
+        },
+    )
+
+    result = TargetSelector().select_target(
+        context,
+        "Update the address validation logic",
+    )
+
+    assert result is None
+
+
+def test_selector_prefers_full_name_over_partial_word_match(tmp_path):
+    context = RepositoryContext(
+        project_path=tmp_path,
+        analysis={
+            "geometry.py": {
+                "functions": [
+                    {
+                        "name": "calculate_area",
+                        "line": 1,
+                        "end_line": 3,
+                    },
+                    {
+                        "name": "calculate_diameter",
+                        "line": 5,
+                        "end_line": 7,
+                    },
+                ],
+                "classes": [],
+            }
+        },
+    )
+
+    result = TargetSelector().select_target(
+        context,
+        "Add validation to calculate area",
+    )
+
+    assert result is not None
+    assert result["name"] == "calculate_area"
+
+
+def test_selector_returns_none_when_only_shared_word_matches(tmp_path):
+    context = RepositoryContext(
+        project_path=tmp_path,
+        analysis={
+            "geometry.py": {
+                "functions": [
+                    {
+                        "name": "calculate_area",
+                        "line": 1,
+                        "end_line": 3,
+                    },
+                    {
+                        "name": "calculate_diameter",
+                        "line": 5,
+                        "end_line": 7,
+                    },
+                ],
+                "classes": [],
+            }
+        },
+    )
+
+    result = TargetSelector().select_target(
+        context,
+        "Explain the calculate functions",
+    )
+
+    assert result is None

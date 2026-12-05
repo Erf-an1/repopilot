@@ -1,4 +1,6 @@
+
 import ast
+import textwrap
 
 
 def validate_python_code(code: str) -> bool:
@@ -6,8 +8,48 @@ def validate_python_code(code: str) -> bool:
         return False
 
     try:
-        ast.parse(code)
+        ast.parse(textwrap.dedent(code))
     except SyntaxError:
         return False
 
     return True
+
+
+def validate_target_structure(
+    original_code: str,
+    modified_code: str,
+) -> bool:
+    """Ensure the target definition keeps its original name and type."""
+
+    try:
+        original_tree = ast.parse(textwrap.dedent(original_code))
+        modified_tree = ast.parse(textwrap.dedent(modified_code))
+    except SyntaxError:
+        return False
+
+    target_types = (
+        ast.FunctionDef,
+        ast.AsyncFunctionDef,
+        ast.ClassDef,
+    )
+
+    original_targets = [
+        node for node in original_tree.body
+        if isinstance(node, target_types)
+    ]
+
+    modified_targets = [
+        node for node in modified_tree.body
+        if isinstance(node, target_types)
+    ]
+
+    if not original_targets or not modified_targets:
+        return False
+
+    original_target = original_targets[0]
+    modified_target = modified_targets[0]
+
+    return (
+        type(original_target) is type(modified_target)
+        and original_target.name == modified_target.name
+    )
