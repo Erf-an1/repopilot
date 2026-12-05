@@ -8,8 +8,10 @@ from repopilot.context_selector import (
     find_function,
     select_function,
     select_class,
+    select_calling_functions,
 )
 from repopilot.context_selector import select_called_functions
+from repopilot.context import analyze_repository
 
 def test_extract_code_returns_function_source(tmp_path: Path):
     source = """def calculate_area(radius):
@@ -981,3 +983,144 @@ class Payment(Validator, Logger):
     names = {item["function"]["name"] for item in results}
 
     assert names == {"validate", "log"}
+
+
+
+def test_select_calling_functions_finds_class_method(tmp_path: Path):
+    source = """def calculate_area(radius):
+    return radius ** 2
+
+
+class Circle:
+    def area(self):
+        return calculate_area(5)
+"""
+    file_path = tmp_path / "example.py"
+    file_path.write_text(source, encoding="utf-8")
+
+    context = RepositoryContext(
+        project_path=tmp_path,
+        analysis={
+            "example.py": {
+                "functions": [
+                    {
+                        "name": "calculate_area",
+                        "line": 1,
+                        "end_line": 2,
+                        "calls": [],
+                    }
+                ],
+                "classes": [
+                    {
+                        "name": "Circle",
+                        "line": 5,
+                        "end_line": 7,
+                        "methods": [
+                            {
+                                "name": "area",
+                                "line": 6,
+                                "end_line": 7,
+                                "calls": ["calculate_area"],
+                            }
+                        ],
+                        "classes": [],
+                    }
+                ],
+            }
+        },
+    )
+
+    selected_function = {
+        "file": "example.py",
+        "function": context.analysis["example.py"]["functions"][0],
+        "code": "def calculate_area(radius):\n    return radius ** 2",
+    }
+
+    results = select_calling_functions(context, selected_function)
+
+    assert len(results) == 1
+    assert results[0]["file"] == "example.py"
+    assert results[0]["function"]["name"] == "area"
+    assert results[0]["class"]["name"] == "Circle"
+
+
+
+def test_select_calling_functions_finds_imported_function(tmp_path: Path):
+    geometry = tmp_path / "geometry.py"
+    geometry.write_text(
+        "def calculate_area(radius):\n"
+        "    return radius ** 2\n",
+        encoding="utf-8",
+    )
+
+    main = tmp_path / "main.py"
+    main.write_text(
+        "from geometry import calculate_area\n\n"
+        "def show_area():\n"
+        "    return calculate_area(5)\n",
+        encoding="utf-8",
+    )
+
+    context = analyze_repository(tmp_path)
+    selected = select_function(context, "calculate_area")[0]
+
+    results = select_calling_functions(context, selected)
+
+    assert len(results) == 1
+    assert results[0]["file"] == "main.py"
+    assert results[0]["function"]["name"] == "show_area"
+
+
+def test_select_calling_functions_finds_import_alias(tmp_path: Path):
+    geometry = tmp_path / "geometry.py"
+    geometry.write_text(
+        "def calculate_area(radius):\n"
+        "    return radius ** 2\n",
+        encoding="utf-8",
+    )
+
+    main = tmp_path / "main.py"
+    main.write_text(
+        "from geometry import calculate_area as area\n\n"
+        "def show_area():\n"
+        "    return area(5)\n",
+        encoding="utf-8",
+    )
+
+    context = analyze_repository(tmp_path)
+    selected = select_function(context, "calculate_area")[0]
+
+    results = select_calling_functions(context, selected)
+
+    assert len(results) == 1
+    assert results[0]["file"] == "main.py"
+    assert results[0]["function"]["name"] == "show_area"
+
+
+def test_select_calling_functions_ignores_unrelated_same_name(tmp_path: Path):
+    first = tmp_path / "first.py"
+    first.write_text(
+        "def calculate_area(radius):\n"
+        "    return radius ** 2\n",
+        encoding="utf-8",
+    )
+
+    second = tmp_path / "second.py"
+    second.write_text(
+        "def calculate_area(radius):\n"
+        "    return radius * 3\n\n"
+        "def show_area():\n"
+        "    return calculate_area(5)\n",
+        encoding="utf-8",
+    )
+
+    context = analyze_repository(tmp_path)
+    selected = next(
+        item
+        for item in select_function(context, "calculate_area")
+        if item["file"] == "first.py"
+    )
+
+    results = select_calling_functions(context, selected)
+
+    assert results == []

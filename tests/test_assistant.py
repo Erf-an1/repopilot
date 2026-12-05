@@ -1071,3 +1071,129 @@ def test_assistant_refreshes_context_after_applying_change(tmp_path):
 
     assert function["name"] == "calculate_area"
     assert function["end_line"] == 4
+
+
+def test_assistant_includes_direct_callers_in_context(tmp_path):
+    source = (
+        "def calculate_area(radius):\n"
+        "    return 3.14 * radius ** 2\n"
+        "\n"
+        "class Circle:\n"
+        "    def area(self):\n"
+        "        return calculate_area(2)\n"
+    )
+
+    (tmp_path / "geometry.py").write_text(
+        source,
+        encoding="utf-8",
+    )
+
+    context = RepositoryContext(
+        project_path=tmp_path,
+        analysis={
+            "geometry.py": {
+                "functions": [
+                    {
+                        "name": "calculate_area",
+                        "line": 1,
+                        "end_line": 2,
+                        "parameters": ["radius"],
+                        "calls": [],
+                    }
+                ],
+                "classes": [
+                    {
+                        "name": "Circle",
+                        "line": 4,
+                        "end_line": 6,
+                        "methods": [
+                            {
+                                "name": "area",
+                                "line": 5,
+                                "end_line": 6,
+                                "parameters": ["self"],
+                                "calls": ["calculate_area"],
+                            }
+                        ],
+                        "classes": [],
+                    }
+                ],
+            }
+        },
+    )
+
+    provider = RecordingProvider()
+    assistant = RepoPilotAssistant(provider)
+
+    assistant.ask(
+        context,
+        "Which functions and methods directly call calculate_area?",
+    )
+
+    assert "Direct caller of: calculate_area" in provider.last_prompt
+    assert "Class: Circle" in provider.last_prompt
+    assert "Method: area" in provider.last_prompt
+    assert "return calculate_area(2)" in provider.last_prompt
+
+
+def test_assistant_does_not_include_callers_for_normal_request(tmp_path):
+    source = (
+        "def calculate_area(radius):\n"
+        "    return 3.14 * radius ** 2\n"
+        "\n"
+        "class Circle:\n"
+        "    def area(self):\n"
+        "        return calculate_area(2)\n"
+    )
+
+    (tmp_path / "geometry.py").write_text(
+        source,
+        encoding="utf-8",
+    )
+
+    context = RepositoryContext(
+        project_path=tmp_path,
+        analysis={
+            "geometry.py": {
+                "functions": [
+                    {
+                        "name": "calculate_area",
+                        "line": 1,
+                        "end_line": 2,
+                        "parameters": ["radius"],
+                        "calls": [],
+                    }
+                ],
+                "classes": [
+                    {
+                        "name": "Circle",
+                        "line": 4,
+                        "end_line": 6,
+                        "methods": [
+                            {
+                                "name": "area",
+                                "line": 5,
+                                "end_line": 6,
+                                "parameters": ["self"],
+                                "calls": ["calculate_area"],
+                            }
+                        ],
+                        "classes": [],
+                    }
+                ],
+            }
+        },
+    )
+
+    provider = RecordingProvider()
+    assistant = RepoPilotAssistant(provider)
+
+    assistant.ask(
+        context,
+        "Explain calculate_area",
+    )
+
+    assert "calculate_area" in provider.last_prompt
+    assert "3.14 * radius ** 2" in provider.last_prompt
+    assert "Direct caller of:" not in provider.last_prompt
+    assert "return calculate_area(2)" not in provider.last_prompt

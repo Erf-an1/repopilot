@@ -440,3 +440,117 @@ def select_called_functions(
                         enqueue_dependency(match)
 
     return results
+
+
+def select_calling_functions(
+    context: RepositoryContext,
+    selected_function: dict,
+) -> list[dict]:
+    """Find functions and methods that directly call a selected function."""
+
+    target_file = selected_function["file"]
+    target_function = selected_function["function"]
+    target_name = target_function["name"]
+
+    resolved_imports = resolve_project_imports(context.project_path)
+
+    results = []
+    seen = set()
+
+    def inspect_functions(functions, source_file, owner=None):
+        # Collect imports that resolve to the selected target.
+        imported_aliases = set()
+        module_aliases = set()
+
+        for item in resolved_imports:
+            if (
+                item["source_file"] != source_file
+                or item["status"] != "resolved"
+                or item["target_file"] != target_file
+            ):
+                continue
+
+            imported_name = item["imported_name"]
+            alias = item["alias"]
+
+            if imported_name == item["module"]:
+                module_aliases.add(alias)
+            elif imported_name == target_name:
+                imported_aliases.add(alias)
+
+        for function_info in functions:
+            calls = set(function_info.get("calls", []))
+            qualified_calls = set(
+                function_info.get("qualified_calls", [])
+            )
+
+            is_caller = False
+
+            # Direct call inside the target file.
+            if source_file == target_file and target_name in calls:
+                is_caller = True
+
+            # from module import target [as alias]
+            if calls & imported_aliases:
+                is_caller = True
+
+            # import module [as alias]
+            for alias in module_aliases:
+                if any(
+                    call.startswith(alias + ".")
+                    and call.split(".")[-1] == target_name
+                    for call in qualified_calls
+                ):
+                    is_caller = True
+                    break
+
+            if is_caller:
+                key = (
+                    source_file,
+                    function_info.get("name"),
+                    function_info.get("line"),
+                )
+
+                if key not in seen:
+                    seen.add(key)
+
+                    match = {
+                        "file": source_file,
+                        "function": function_info,
+                        "code": extract_code(
+                            context.project_path / source_file,
+                            function_info["line"],
+                            function_info["end_line"],
+                        ),
+                    }
+
+                    if owner is not None:
+                        match["class"] = owner
+
+                    results.append(match)
+
+            inspect_functions(
+                function_info.get("functions", []),
+                source_file,
+                owner,
+            )
+
+    for source_file, file_analysis in context.analysis.items():
+        inspect_functions(
+            file_analysis.get("functions", []),
+            source_file,
+        )
+
+        def inspect_classes(classes):
+            for class_info in classes:
+                inspect_functions(
+                    class_info.get("methods", []),
+                    source_file,
+                    class_info,
+                )
+
+                inspect_classes(class_info.get("classes", []))
+
+        inspect_classes(file_analysis.get("classes", []))
+
+    return results

@@ -8,6 +8,7 @@ from repopilot.context_selector import (
     select_class,
     extract_code,
     select_called_functions,
+    select_calling_functions,
 )
 from repopilot.prompt_builder import build_prompt
 from repopilot.providers.base import AIProvider
@@ -107,13 +108,20 @@ class RepoPilotAssistant:
         return matches
 
     def _select_context(self, context, user_request):
+        caller_intent = re.search(
+            r"\b(call(?:s|ed|ing)?|callers?|used\s+by|where\s+used|"
+            r"references?|referenced\s+by|who\s+uses|who\s+calls)\b",
+            user_request,
+            re.IGNORECASE,
+        )
+
         # Handle qualified requests such as User.save
         qualified_match = re.search(
             r"\b([A-Za-z_]\w*)\.([A-Za-z_]\w*)\b",
             user_request,
         )
 
-        if qualified_match:
+        if qualified_match and not caller_intent:
             class_name = qualified_match.group(1)
             method_name = qualified_match.group(2)
 
@@ -200,6 +208,32 @@ class RepoPilotAssistant:
                         f"Code:\n{dependency['code']}"
                     )
 
+                if caller_intent:
+                    callers = select_calling_functions(
+                        context=context,
+                        selected_function=match,
+                    )
+
+                    for caller in callers:
+                        caller_function = caller["function"]
+                        caller_class = caller.get("class")
+
+                        if caller_class:
+                            caller_description = (
+                                f"Class: {caller_class['name']}\n"
+                                f"Method: {caller_function['name']}"
+                            )
+                        else:
+                            caller_description = (
+                                f"Function: {caller_function['name']}"
+                            )
+
+                        selected_parts.append(
+                            f"File: {caller['file']}\n"
+                            f"{caller_description}\n"
+                            f"Direct caller of: {name}\n"
+                            f"Code:\n{caller['code']}"
+                        )
         for name in sorted(matched_class_names):
             matches = select_class(context, name)
 
