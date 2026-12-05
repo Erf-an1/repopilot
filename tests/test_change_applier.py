@@ -181,3 +181,139 @@ def test_applier_rejects_changed_parent_class(tmp_path):
             start_line=2,
             end_line=3,
         )
+
+
+
+def test_applier_rejects_nonexistent_file(tmp_path):
+    applier = ChangeApplier(tmp_path)
+
+    with pytest.raises(FileNotFoundError):
+        applier.apply(
+            "missing.py",
+            "def calculate():\n    return 1\n",
+            "def calculate():\n    return 2\n",
+            start_line=1,
+            end_line=2,
+        )
+
+
+def test_applier_rejects_non_utf8_file(tmp_path):
+    source = tmp_path / "sample.py"
+    source.write_bytes(b"\xff\xfe\x00\x01")
+
+    applier = ChangeApplier(tmp_path)
+
+    with pytest.raises(ValueError, match="UTF-8"):
+        applier.apply(
+            "sample.py",
+            "def calculate():\n    return 1\n",
+            "def calculate():\n    return 2\n",
+            start_line=1,
+            end_line=2,
+        )
+
+
+@pytest.mark.parametrize(
+    ("start_line", "end_line"),
+    [
+        (0, 2),
+        (-1, 2),
+        (3, 2),
+        (1, 100),
+        (1.5, 2),
+    ],
+)
+def test_applier_rejects_invalid_line_ranges(
+    tmp_path,
+    start_line,
+    end_line,
+):
+    source = tmp_path / "sample.py"
+    original = "def calculate():\n    return 1\n"
+    source.write_text(original, encoding="utf-8")
+
+    applier = ChangeApplier(tmp_path)
+
+    with pytest.raises(ValueError):
+        applier.apply(
+            "sample.py",
+            original,
+            "def calculate():\n    return 2\n",
+            start_line=start_line,
+            end_line=end_line,
+        )
+
+    assert source.read_text(encoding="utf-8") == original
+
+
+def test_applier_preserves_crlf_line_endings(tmp_path):
+    source = tmp_path / "sample.py"
+
+    original = (
+        "def calculate():\r\n"
+        "    return 1\r\n"
+    )
+
+    modified_target = (
+        "def calculate():\n"
+        "    return 2\n"
+    )
+
+    source.write_bytes(original.encode("utf-8"))
+
+    applier = ChangeApplier(tmp_path)
+
+    applier.apply(
+        "sample.py",
+        original,
+        modified_target,
+        start_line=1,
+        end_line=2,
+    )
+
+    result = source.read_bytes()
+
+    assert result == (
+        "def calculate():\r\n"
+        "    return 2\r\n"
+    ).encode("utf-8")
+
+
+
+def test_applier_cleans_up_temporary_file_on_replace_failure(
+    tmp_path,
+    monkeypatch,
+):
+    source = tmp_path / "sample.py"
+    original = (
+        "def calculate():\n"
+        "    return 1\n"
+    )
+    modified_target = (
+        "def calculate():\n"
+        "    return 2\n"
+    )
+
+    source.write_text(original, encoding="utf-8")
+
+    def fail_replace(source_path, target_path):
+        raise OSError("Simulated replace failure")
+
+    monkeypatch.setattr(
+        "repopilot.change_applier.os.replace",
+        fail_replace,
+    )
+
+    applier = ChangeApplier(tmp_path)
+
+    with pytest.raises(OSError, match="Simulated replace failure"):
+        applier.apply(
+            "sample.py",
+            original,
+            modified_target,
+            start_line=1,
+            end_line=2,
+        )
+
+    assert source.read_text(encoding="utf-8") == original
+    assert list(tmp_path.glob(".sample.py.*.tmp")) == []

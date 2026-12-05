@@ -239,3 +239,163 @@ def test_interactive_chat_generates_change_proposal(
     assert "Proposed changes:" in captured.out
     assert "return 'Hello World'" in captured.out
     assert "Original files were not modified." in captured.out
+
+
+
+def test_interactive_chat_displays_help(
+    tmp_path,
+    capsys,
+    monkeypatch,
+):
+    from repopilot import __main__ as cli
+
+    (tmp_path / "main.py").write_text(
+        "def hello():\n    return 'hello'\n",
+        encoding="utf-8",
+    )
+
+    class FakeAssistant:
+        def __init__(self, provider):
+            pass
+
+    monkeypatch.setattr(cli, "get_provider", lambda name: name)
+    monkeypatch.setattr(cli, "RepoPilotAssistant", FakeAssistant)
+
+    inputs = iter(["/help", "exit"])
+    monkeypatch.setattr(
+        "builtins.input",
+        lambda prompt="": next(inputs),
+    )
+
+    cli.main([str(tmp_path), "--chat"])
+
+    captured = capsys.readouterr()
+
+    assert "/change <request>" in captured.out
+    assert "/ask <request>" in captured.out
+    assert "/apply" in captured.out
+    assert "/reject" in captured.out
+
+
+def test_interactive_chat_rejects_pending_change(
+    tmp_path,
+    capsys,
+    monkeypatch,
+):
+    from repopilot import __main__ as cli
+
+    (tmp_path / "main.py").write_text(
+        "def hello():\n    return 'hello'\n",
+        encoding="utf-8",
+    )
+
+    class FakeAssistant:
+        def __init__(self, provider):
+            self.rejected = False
+
+        def reject_pending_change(self):
+            self.rejected = True
+
+    assistants = []
+
+    def create_assistant(provider):
+        assistant = FakeAssistant(provider)
+        assistants.append(assistant)
+        return assistant
+
+    monkeypatch.setattr(cli, "get_provider", lambda name: name)
+    monkeypatch.setattr(cli, "RepoPilotAssistant", create_assistant)
+
+    inputs = iter(["/reject", "exit"])
+    monkeypatch.setattr(
+        "builtins.input",
+        lambda prompt="": next(inputs),
+    )
+
+    cli.main([str(tmp_path), "--chat"])
+
+    captured = capsys.readouterr()
+
+    assert assistants[0].rejected is True
+    assert "Pending change rejected." in captured.out
+
+
+def test_interactive_chat_applies_pending_change(
+    tmp_path,
+    capsys,
+    monkeypatch,
+):
+    from repopilot import __main__ as cli
+
+    (tmp_path / "main.py").write_text(
+        "def hello():\n    return 'hello'\n",
+        encoding="utf-8",
+    )
+
+    class FakeAssistant:
+        def __init__(self, provider):
+            self.context = None
+
+        def apply_pending_change(self, context):
+            self.context = context
+            return "main.py"
+
+    assistants = []
+
+    def create_assistant(provider):
+        assistant = FakeAssistant(provider)
+        assistants.append(assistant)
+        return assistant
+
+    monkeypatch.setattr(cli, "get_provider", lambda name: name)
+    monkeypatch.setattr(cli, "RepoPilotAssistant", create_assistant)
+
+    inputs = iter(["/apply", "exit"])
+    monkeypatch.setattr(
+        "builtins.input",
+        lambda prompt="": next(inputs),
+    )
+
+    cli.main([str(tmp_path), "--chat"])
+
+    captured = capsys.readouterr()
+
+    assert assistants[0].context is not None
+    assert "Changes applied successfully to: main.py" in captured.out
+
+
+def test_interactive_chat_handles_assistant_error(
+    tmp_path,
+    capsys,
+    monkeypatch,
+):
+    from repopilot import __main__ as cli
+
+    (tmp_path / "main.py").write_text(
+        "def hello():\n    return 'hello'\n",
+        encoding="utf-8",
+    )
+
+    class FakeAssistant:
+        def __init__(self, provider):
+            pass
+
+        def ask(self, context, request):
+            raise RuntimeError("Simulated assistant error")
+
+    monkeypatch.setattr(cli, "get_provider", lambda name: name)
+    monkeypatch.setattr(cli, "RepoPilotAssistant", FakeAssistant)
+
+    inputs = iter(["Explain hello", "exit"])
+    monkeypatch.setattr(
+        "builtins.input",
+        lambda prompt="": next(inputs),
+    )
+
+    result = cli.main([str(tmp_path), "--chat"])
+
+    captured = capsys.readouterr()
+
+    assert result == 0
+    assert "Error: Simulated assistant error" in captured.out
+    assert "Goodbye!" in captured.out
