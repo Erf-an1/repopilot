@@ -1,16 +1,17 @@
 # RepoPilot
 
-**An AI-assisted Python repository analysis and code change proposal tool.**
+**An AI-assisted Python repository analysis and code modification tool.**
 
-RepoPilot analyzes Python codebases, builds an understanding of their structure and dependencies, and uses an AI provider to answer questions about the code or generate proposed code changes.
+RepoPilot analyzes Python codebases, builds an understanding of their structure and dependencies, and uses AI to answer questions about the code or propose modifications to existing functions and classes.
 
-It combines static code analysis with AI-powered assistance to help developers understand and modify existing Python projects.
+It combines static code analysis with AI-powered assistance to help developers understand, navigate, and safely modify existing Python projects.
 
-> **Current status:** RepoPilot can analyze Python repositories, answer code-related questions, and generate validated code change proposals. Original source files are not modified automatically.
+> **Current status:** RepoPilot supports Python repository analysis, context-aware AI assistance, validated code change proposals, and user-approved code modification. Changes are reviewed through unified diffs and are only applied when explicitly approved by the user.
 
 ## Features
 
 ### Repository Analysis
+
 - Recursively scans Python repositories.
 - Identifies functions, classes, methods, imports, parameters, and function calls using Python AST.
 - Resolves internal and external imports, including relative imports and aliases.
@@ -19,6 +20,7 @@ It combines static code analysis with AI-powered assistance to help developers u
 - Generates a repository analysis report.
 
 ### Context-Aware AI Assistant
+
 - Answers questions about the repository.
 - Selects relevant functions and classes based on user requests.
 - Collects related functions across multiple files.
@@ -26,23 +28,47 @@ It combines static code analysis with AI-powered assistance to help developers u
 - Supports class methods, inherited methods, and multiple inheritance when resolving related code.
 - Builds prompts using selected repository context.
 
-### AI-Powered Code Change Proposals
+### AI-Powered Code Modification
+
 - Identifies potential code targets from natural language requests.
 - Generates proposed modifications to functions or classes.
 - Validates generated Python code using AST parsing.
-- Produces unified diffs to show the proposed changes.
-- Preserves original source files by presenting proposals without automatically applying them.
+- Checks that the generated code preserves the target's name and type.
+- Produces unified diffs so users can review proposed changes.
+- Supports explicit approval through `/apply`.
+- Supports discarding proposals through `/reject`.
+- Applies changes only to the selected target instead of overwriting the entire source file.
+- Checks whether the source file has changed since the proposal was created.
+- Validates the resulting Python file before writing it.
+- Refreshes repository analysis after successfully applying a change.
+
+### Safe Change Application
+
+RepoPilot separates code generation from code application.
+
+The workflow is:
+
+1. The user requests a code modification.
+2. RepoPilot generates and validates a proposed change.
+3. A unified diff is displayed for review.
+4. The user can apply the proposal using `/apply` or discard it using `/reject`.
+5. Before writing, RepoPilot checks that the original file has not changed since the proposal was created.
+6. The resulting file is validated before the modification is written.
+
+This approach helps prevent accidental overwrites and gives the user control over AI-generated changes.
 
 ### AI Provider Support
+
 RepoPilot uses a provider abstraction to separate AI functionality from the rest of the application.
 
 Currently supported providers:
+
 - **Mock Provider:** For development and testing.
 - **LM Studio Provider:** For running local language models through an OpenAI-compatible API.
 
 ## Architecture
 
-RepoPilot is organized into several components:
+RepoPilot is organized into modular components:
 
 | Component | Responsibility |
 |---|---|
@@ -56,8 +82,10 @@ RepoPilot is organized into several components:
 | Assistant | Handles user questions and code change requests |
 | Prompt Builder | Builds context-aware prompts |
 | Code Generator | Generates proposed code modifications |
-| Code Validator | Checks generated Python syntax |
+| Code Validator | Validates generated Python code |
 | Diff Generator | Produces unified diffs |
+| Code Proposal | Coordinates code generation, validation, and diff creation |
+| Change Applier | Safely applies approved code modifications |
 | Provider Layer | Connects the application to AI providers |
 | CLI | Provides the command-line interface |
 
@@ -150,7 +178,7 @@ Then run:
 python -m repopilot ./examples --provider lm_studio --chat
 ```
 
-The current LM Studio provider uses the model identifier:
+The currently tested model is:
 
 ```text
 qwen2.5-coder-3b-instruct
@@ -166,6 +194,8 @@ Once the assistant starts, the following commands are available:
 |---|---|
 | `/ask <request>` | Ask a question about the repository |
 | `/change <request>` | Generate a proposed code modification |
+| `/apply` | Apply the pending code change |
+| `/reject` | Discard the pending code change |
 | `/help` | Display available commands |
 | `exit` | Exit the assistant |
 
@@ -177,15 +207,37 @@ You can also enter a question directly without using `/ask`.
 You: /ask Explain how calculate_area works
 ```
 
+RepoPilot selects relevant repository context and asks the configured AI provider to generate an explanation.
+
 ### Example: Generating a Code Proposal
 
 ```text
 You: /change Add a check that raises ValueError when radius is negative in calculate_area
 ```
 
-RepoPilot generates a proposed modification and displays its unified diff.
+RepoPilot identifies the target, generates a modification, validates the generated code, and displays a unified diff.
 
-**Important:** The original source files are not modified automatically.
+### Example: Applying a Proposed Change
+
+After reviewing the diff:
+
+```text
+You: /apply
+```
+
+RepoPilot checks the original file, validates the resulting code, and applies the modification if the checks pass.
+
+### Example: Rejecting a Proposed Change
+
+If you do not want to apply the proposal:
+
+```text
+You: /reject
+```
+
+The pending proposal is discarded and the original source file remains unchanged.
+
+**Important:** Generating a proposal does not modify source files. A modification is applied only after the user explicitly executes `/apply`.
 
 ## Running Tests
 
@@ -210,11 +262,13 @@ pytest --cov=repopilot --cov-branch --cov-report=term-missing
 ## Current Limitations
 
 - Static analysis is based on Python AST and does not provide complete runtime or semantic understanding.
-- Natural language target selection currently uses lexical matching rather than embeddings or advanced semantic retrieval.
-- Code change proposals are generated for selected functions or classes; they are not automatically applied to source files.
-- Generated code is checked for Python syntax validity, but the application does not currently execute the repository's test suite to verify behavioral correctness.
+- Natural language target selection uses lexical matching rather than embeddings or advanced semantic retrieval.
+- Code change proposals are generated for selected functions or classes.
+- Syntax validation does not guarantee behavioral correctness.
+- RepoPilot does not automatically execute the repository's test suite after applying a change.
 - The current implementation supports local AI inference through LM Studio and a mock provider.
 - Repository analysis is currently focused on Python projects.
+- AI-generated modifications may still require manual review and testing.
 
 ## Future Development
 
@@ -222,12 +276,11 @@ Potential future improvements include:
 
 - More advanced semantic code retrieval.
 - Additional cloud and local AI providers.
-- Automated application of approved code changes.
-- Sandboxed test execution and validation.
-- Iterative error correction.
+- Sandboxed test execution after code modifications.
+- Iterative error correction based on test results.
 - A web-based user interface.
 - Support for additional programming languages.
 
 ## License
 
-No license has been specified yet.
+This project is licensed under the MIT License. See the `LICENSE` file for details.

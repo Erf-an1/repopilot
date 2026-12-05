@@ -8,7 +8,9 @@ This demonstration presents the main capabilities of RepoPilot:
 2. Understanding repository structure and dependencies.
 3. Answering questions using repository context.
 4. Generating AI-powered code change proposals.
-5. Validating generated Python code and displaying a unified diff.
+5. Validating generated Python code and displaying unified diffs.
+6. Applying approved code changes safely.
+7. Rejecting proposals without modifying source files.
 
 The demonstration uses a small example project and a local language model through LM Studio.
 
@@ -54,7 +56,7 @@ Alternatively, if the LM Studio CLI is available, run:
 
 ```cmd
 lms load qwen2.5-coder-3b-instruct
-lms server start
+lms server start --port 1235
 ```
 
 The local API server should be available at:
@@ -122,7 +124,7 @@ Expected behavior:
 1. The target selector identifies `calculate_area`.
 2. The assistant retrieves its source code.
 3. The code generator requests a modified version from the model.
-4. The generated code is checked for Python syntax validity.
+4. The generated code is checked for Python syntax validity and target structure.
 5. A unified diff is generated and displayed.
 
 An example of the expected diff is:
@@ -139,9 +141,51 @@ An example of the expected diff is:
 
 The exact output may vary depending on the model response.
 
-**Important:** RepoPilot displays the proposed change but does not automatically modify the original source file.
+At this point, the original source file has not been modified.
 
-### Step 5: Exit the Assistant
+### Step 5: Review and Apply the Proposed Change
+
+After reviewing the diff, enter:
+
+```text
+/apply
+```
+
+Expected behavior:
+
+1. RepoPilot checks that the source file has not changed since the proposal was created.
+2. The proposed modification is inserted into the selected target.
+3. The resulting Python file is validated.
+4. The change is written to the original file if validation succeeds.
+5. Repository analysis is refreshed.
+
+The CLI reports the file that was modified.
+
+This demonstrates user-approved code modification rather than automatic AI modification.
+
+### Step 6: Rejecting a Proposal
+
+To demonstrate the alternative workflow, generate another proposal:
+
+```text
+/change Add a docstring to calculate_area
+```
+
+After reviewing the proposed diff, enter:
+
+```text
+/reject
+```
+
+Expected behavior:
+
+- The pending proposal is discarded.
+- The original source file remains unchanged.
+- No modification is applied.
+
+This demonstrates that users remain in control of proposed changes.
+
+### Step 7: Exit the Assistant
 
 Enter:
 
@@ -163,7 +207,7 @@ To show code coverage:
 pytest --cov=repopilot --cov-branch --cov-report=term-missing
 ```
 
-These tests verify individual components and important integration paths.
+The test suite covers repository analysis, context selection, code generation, validation, proposal handling, and safe code application.
 
 ## 7. Safety and Validation
 
@@ -171,11 +215,15 @@ During the demonstration, highlight these points:
 
 - Repository analysis uses static AST parsing.
 - The AI receives selected source code as context.
-- Generated code is syntax-validated before a proposal is returned.
-- Changes are displayed as diffs.
-- Original source files are not automatically overwritten.
+- Generated code is validated before a proposal is returned.
+- Changes are displayed as unified diffs for review.
+- Source files are modified only after the user executes `/apply`.
+- `/reject` discards a pending proposal.
+- RepoPilot checks whether the original file changed after proposal creation.
+- The resulting Python file is validated before it is written.
+- Repository analysis is refreshed after a successful application.
 
-This keeps the current code proposal workflow review-oriented.
+These mechanisms reduce the risk of accidental modifications, although they do not guarantee behavioral correctness.
 
 ## 8. Troubleshooting
 
@@ -190,9 +238,15 @@ Check that:
 
 ### Invalid generated Python code
 
-The code validator rejects generated code that cannot be parsed as valid Python.
+The code validator rejects generated code that does not pass its Python syntax and target-structure checks.
 
 If this happens, retry the request or use a more precise instruction.
+
+### File changed since proposal creation
+
+If the source file changes after a proposal is generated, RepoPilot refuses to apply the stale proposal.
+
+Generate a new proposal using the updated repository state.
 
 ### Assistant starts but does not respond
 
@@ -208,12 +262,14 @@ For a short project demonstration, use this order:
 4. Explain how repository context is selected.
 5. Ask the AI a question about an existing function.
 6. Generate a code change proposal.
-7. Show the syntax validation and unified diff.
-8. Explain why the original file remains unchanged.
-9. Briefly present the automated test results and current limitations.
+7. Review the syntax validation and unified diff.
+8. Apply the proposal using `/apply`.
+9. Explain the safety checks and context refresh.
+10. Briefly demonstrate `/reject`.
+11. Present the automated test results and current limitations.
 
 ## 10. Expected Outcome
 
-At the end of the demonstration, the audience should understand that RepoPilot combines static Python code analysis with local AI assistance to help developers understand existing repositories and generate reviewable code change proposals.
+At the end of the demonstration, the audience should understand that RepoPilot combines static Python code analysis with local AI assistance to help developers understand existing repositories and safely apply reviewed code modifications.
 
-The current version is a repository analysis and AI-assisted proposal tool, not yet a fully autonomous coding agent.
+RepoPilot is an AI-assisted development tool with user-controlled code application, not a fully autonomous coding agent.
