@@ -34,6 +34,7 @@ It combines static code analysis with AI-powered assistance to help developers u
 - Generates proposed modifications to functions or classes.
 - Validates generated Python code using AST parsing.
 - Checks that the generated code preserves the target's name and type.
+- Validates that the target remains in its original structural scope.
 - Produces unified diffs so users can review proposed changes.
 - Supports explicit approval through `/apply`.
 - Supports discarding proposals through `/reject`.

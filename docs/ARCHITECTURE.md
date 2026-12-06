@@ -312,7 +312,7 @@ Before writing changes, it performs several checks:
 - Reads and writes supported UTF-8 source files.
 - Replaces the selected target using its recorded source line range.
 - Validates the resulting Python file with AST parsing.
-- Checks the expected target identity and parent class where applicable.
+- Checks the expected target identity and complete structural scope, including enclosing functions and classes.
 - Preserves the original line-ending style.
 - Writes the result atomically using a temporary file and `os.replace()`.
 
@@ -418,6 +418,6 @@ The current architecture has several limitations:
 - Repository tests are not automatically executed after applying a change.
 - The current implementation focuses on Python repositories.
 - The application does not provide a fully autonomous multi-step coding workflow.
-- The change applier uses recorded target information and does not provide a complete semantic guarantee that every possible source-code scope is handled.
+- Structural validation checks target identity and its enclosing scope, but does not guarantee complete semantic correctness.
 
 These limitations define the scope of the current implementation and provide directions for future development.

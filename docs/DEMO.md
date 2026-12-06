@@ -33,7 +33,7 @@ The currently tested model is:
 Open a terminal in the RepoPilot project directory:
 
 ```cmd
-cd /d C:\Users\SHALLESS\Projects\repopilot
+cd /d <RepoPilot project directory>
 ```
 
 Activate the virtual environment:
@@ -116,7 +116,7 @@ Expected behavior:
 Enter:
 
 ```text
-/change Add a check that raises ValueError when radius is negative in calculate_area
+/change Add a check that raises ValueError when radius is negative in calculate_diameter
 ```
 
 Expected behavior:
