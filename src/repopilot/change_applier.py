@@ -56,15 +56,23 @@ class ChangeApplier:
             raise ValueError("Could not identify a unique target structure.")
 
         target = matches[0]
+        scope = []
         parent = parent_map.get(target)
 
-        parent_class = (
-            parent.name
-            if isinstance(parent, ast.ClassDef)
-            else None
-        )
+        while parent is not None:
+            if isinstance(
+                parent,
+                (
+                    ast.FunctionDef,
+                    ast.AsyncFunctionDef,
+                    ast.ClassDef,
+                ),
+            ):
+                scope.append((type(parent).__name__, parent.name))
 
-        return target, parent_class
+            parent = parent_map.get(parent)
+
+        return target, tuple(reversed(scope))
 
     def apply(
         self,
@@ -114,10 +122,7 @@ class ChangeApplier:
 
         original_tree = self._parse(original_content)
 
-        original_target, original_parent = self._find_target(
-            original_tree,
-            start_line,
-        )
+        original_target, original_scope = self._find_target(original_tree, start_line)
 
         if original_target.end_lineno != end_line:
             raise ValueError("Target line range does not match its AST structure.")
@@ -139,15 +144,12 @@ class ChangeApplier:
         modified_content = "".join(new_lines)
         modified_tree = self._parse(modified_content)
 
-        modified_target_node, modified_parent = self._find_target(
-            modified_tree,
-            start_line,
-        )
+        modified_target_node, modified_scope = self._find_target(modified_tree, start_line)
 
         if (
             type(original_target) is not type(modified_target_node)
             or original_target.name != modified_target_node.name
-            or original_parent != modified_parent
+            or original_scope != modified_scope
         ):
             raise ValueError("Modified code has an invalid target structure.")
 

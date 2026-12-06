@@ -317,3 +317,66 @@ def test_applier_cleans_up_temporary_file_on_replace_failure(
 
     assert source.read_text(encoding="utf-8") == original
     assert list(tmp_path.glob(".sample.py.*.tmp")) == []
+
+
+
+def test_applier_rejects_changed_function_scope(tmp_path):
+    source = tmp_path / "sample.py"
+
+    original = (
+        "def outer():\n"
+        "    marker = 1\n"
+        "    def calculate():\n"
+        "        return 1\n"
+    )
+
+    modified_target = (
+        "def calculate():\n"
+        "    return 2\n"
+    )
+
+    source.write_text(original, encoding="utf-8")
+    applier = ChangeApplier(tmp_path)
+
+    with pytest.raises(ValueError, match="target structure"):
+        applier.apply(
+            "sample.py",
+            original,
+            modified_target,
+            start_line=3,
+            end_line=4,
+        )
+
+    assert source.read_text(encoding="utf-8") == original
+
+
+def test_applier_rejects_method_moved_out_of_class(tmp_path):
+    source = tmp_path / "sample.py"
+
+    original = (
+        "class First:\n"
+        "    def keep(self):\n"
+        "        return 1\n"
+        "\n"
+        "    def calculate(self):\n"
+        "        return 2\n"
+    )
+
+    modified_target = (
+        "def calculate(self):\n"
+        "    return 3\n"
+    )
+
+    source.write_text(original, encoding="utf-8")
+    applier = ChangeApplier(tmp_path)
+
+    with pytest.raises(ValueError, match="target structure"):
+        applier.apply(
+            "sample.py",
+            original,
+            modified_target,
+            start_line=5,
+            end_line=6,
+        )
+
+    assert source.read_text(encoding="utf-8") == original
