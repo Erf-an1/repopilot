@@ -2,6 +2,7 @@ import ast
 import os
 import tempfile
 from pathlib import Path
+import stat
 
 
 class ChangeApplier:
@@ -158,6 +159,8 @@ class ChangeApplier:
 
         modified_bytes = modified_content.encode("utf-8")
 
+        original_mode = stat.S_IMODE(path.stat().st_mode)
+
         file_descriptor, temporary_path = tempfile.mkstemp(
             dir=path.parent,
             prefix=f".{path.name}.",
@@ -170,6 +173,7 @@ class ChangeApplier:
                 temporary_file.flush()
                 os.fsync(temporary_file.fileno())
 
+            os.chmod(temporary_path, original_mode)
             os.replace(temporary_path, path)
 
         except Exception:

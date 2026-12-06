@@ -1,3 +1,6 @@
+import os
+import stat
+
 import pytest
 
 from repopilot.change_applier import ChangeApplier
@@ -380,3 +383,28 @@ def test_applier_rejects_method_moved_out_of_class(tmp_path):
         )
 
     assert source.read_text(encoding="utf-8") == original
+
+
+@pytest.mark.skipif(
+    os.name == "nt",
+    reason="POSIX permission bits are not fully supported on Windows",
+)
+def test_applier_preserves_file_permissions(tmp_path):
+    source = tmp_path / "sample.py"
+    original = "def calculate():\n    return 1\n"
+    modified_target = "def calculate():\n    return 2\n"
+
+    source.write_text(original, encoding="utf-8")
+    source.chmod(0o640)
+
+    applier = ChangeApplier(tmp_path)
+
+    applier.apply(
+        "sample.py",
+        original,
+        modified_target,
+        start_line=1,
+        end_line=2,
+    )
+
+    assert stat.S_IMODE(source.stat().st_mode) == 0o640
