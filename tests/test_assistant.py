@@ -1244,3 +1244,32 @@ def test_assistant_handles_dots_in_normal_requests(
     assert "def calculate_area(radius):" in provider.last_prompt
     assert "return radius * radius" in provider.last_prompt
     assert "Requested method" not in provider.last_prompt
+
+@pytest.mark.parametrize(
+    ("user_request", "error_message"),
+    [
+        (None, "string"),
+        (123, "string"),
+        ("   ", "empty"),
+    ],
+)
+def test_assistant_rejects_invalid_natural_language_change_request(
+    tmp_path,
+    user_request,
+    error_message,
+):
+    provider = RecordingProvider()
+    assistant = RepoPilotAssistant(provider)
+    context = RepositoryContext(
+        project_path=tmp_path,
+        analysis={},
+    )
+
+    with pytest.raises(ValueError, match=error_message):
+        assistant.propose_change_from_request(
+            context=context,
+            user_request=user_request,
+        )
+
+    assert provider.last_prompt is None
+    assert assistant.pending_change is None

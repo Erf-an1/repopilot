@@ -370,6 +370,12 @@ class RepoPilotAssistant:
             supporting_context=supporting_context,
 )
     def propose_change_from_request(self, context, user_request):
+        if not isinstance(user_request, str):
+            raise ValueError("User request must be a string.")
+
+        if not user_request.strip():
+            raise ValueError("User request cannot be empty.")
+
         if self.pending_change is not None:
             raise ValueError(
                 "There is already a pending change. Apply or reject it first."
