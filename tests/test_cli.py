@@ -399,3 +399,44 @@ def test_interactive_chat_handles_assistant_error(
     assert result == 0
     assert "Error: Simulated assistant error" in captured.out
     assert "Goodbye!" in captured.out
+
+
+def test_interactive_chat_treats_similar_command_names_as_normal_requests(
+    tmp_path,
+    monkeypatch,
+):
+    from repopilot import __main__ as cli
+
+    (tmp_path / "main.py").write_text(
+        "def hello():\n    return 'hello'\n",
+        encoding="utf-8",
+    )
+
+    class FakeAssistant:
+        def __init__(self, provider):
+            self.requests = []
+
+        def ask(self, context, request):
+            self.requests.append(request)
+            return "Normal response"
+
+    assistants = []
+
+    def create_assistant(provider):
+        assistant = FakeAssistant(provider)
+        assistants.append(assistant)
+        return assistant
+
+    monkeypatch.setattr(cli, "get_provider", lambda name: name)
+    monkeypatch.setattr(cli, "RepoPilotAssistant", create_assistant)
+
+    inputs = iter(["/changes", "/asking", "exit"])
+    monkeypatch.setattr(
+        "builtins.input",
+        lambda prompt="": next(inputs),
+    )
+
+    cli.main([str(tmp_path), "--chat"])
+
+    assert assistants[0].requests == ["/changes", "/asking"]
+    

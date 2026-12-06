@@ -28,17 +28,18 @@ def interactive_chat(context, assistant):
             if not user_request:
                 continue
 
-            if user_request.lower() == "/help":
-                print("\nAvailable commands:")
-                print("/change <request> - Generate a code change proposal")
-                print("/ask <request> - Ask the AI a question")
-                print("/apply - Apply the pending change")
-                print("/reject - Reject the pending change")
-                print("exit - Leave the assistant\n")
-                continue
+            command = user_request.lower()
 
             try:
-                if user_request.startswith("/change"):
+                if user_request.lower() == "/help":
+                    print("\nAvailable commands:")
+                    print("/change <request> - Generate a code change proposal")
+                    print("/ask <request> - Ask the AI a question")
+                    print("/apply - Apply the pending change")
+                    print("/reject - Reject the pending change")
+                    print("exit - Leave the assistant\n")
+                    continue
+                elif command == "/change" or command.startswith("/change "):
                     request = user_request[len("/change"):].strip()
 
                     if not request:
@@ -55,21 +56,21 @@ def interactive_chat(context, assistant):
                     print("\nOriginal files were not modified.")
                     print("Use /apply to apply or /reject to discard.\n")
 
-                elif user_request.lower() == "/apply":
+                elif command == "/apply":
                     applied_path = assistant.apply_pending_change(context)
                     print(
                         f"\nChanges applied successfully to: "
                         f"{applied_path}\n"
                     )
 
-                elif user_request.lower() == "/reject":
+                elif command == "/reject":
                     assistant.reject_pending_change()
                     print(
                         "\nPending change rejected. "
                         "No files were modified.\n"
                     )
 
-                elif user_request.startswith("/ask"):
+                elif command == "/ask" or command.startswith("/ask "):
                     request = user_request[len("/ask"):].strip()
 
                     if not request:
