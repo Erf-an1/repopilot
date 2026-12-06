@@ -125,6 +125,19 @@ class RepoPilotAssistant:
             class_name = qualified_match.group(1)
             method_name = qualified_match.group(2)
 
+            available_class_names = set()
+
+            for analysis in context.analysis.values():
+                available_class_names.update(
+                    self._collect_class_names(
+                        analysis.get("classes", [])
+                    )
+                )
+
+            if class_name not in available_class_names:
+                qualified_match = None
+
+        if qualified_match and not caller_intent:
             selected_parts = []
 
             for relative_path, analysis in context.analysis.items():

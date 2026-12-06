@@ -1197,3 +1197,50 @@ def test_assistant_does_not_include_callers_for_normal_request(tmp_path):
     assert "3.14 * radius ** 2" in provider.last_prompt
     assert "Direct caller of:" not in provider.last_prompt
     assert "return calculate_area(2)" not in provider.last_prompt
+
+
+@pytest.mark.parametrize(
+    "user_request",
+    [
+        "Explain calculate_area in sample_project.py",
+        "Explain this function, e.g. calculate_area",
+    ],
+)
+def test_assistant_handles_dots_in_normal_requests(
+    tmp_path,
+    user_request,
+):
+    source = (
+        "def calculate_area(radius):\n"
+        "    return radius * radius\n"
+    )
+
+    (tmp_path / "sample_project.py").write_text(
+        source,
+        encoding="utf-8",
+    )
+
+    context = RepositoryContext(
+        project_path=tmp_path,
+        analysis={
+            "sample_project.py": {
+                "functions": [
+                    {
+                        "name": "calculate_area",
+                        "line": 1,
+                        "end_line": 2,
+                    }
+                ],
+                "classes": [],
+            }
+        },
+    )
+
+    provider = RecordingProvider()
+    assistant = RepoPilotAssistant(provider)
+
+    assistant.ask(context, user_request)
+
+    assert "def calculate_area(radius):" in provider.last_prompt
+    assert "return radius * radius" in provider.last_prompt
+    assert "Requested method" not in provider.last_prompt
