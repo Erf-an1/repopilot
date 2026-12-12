@@ -117,3 +117,129 @@ def test_code_generator_preserves_method_indentation():
     assert result.startswith("    def calculate_area")
     assert "        if radius < 0:" in result
     assert "            raise ValueError" in result
+
+
+def test_code_generator_rejects_non_string_supporting_context():
+    provider = MockProvider()
+    generator = CodeGenerator(provider)
+
+    try:
+        generator.generate(
+            original_code="def add(a, b):\n    return a + b",
+            user_request="Add type hints",
+            supporting_context=123,
+        )
+    except ValueError:
+        pass
+    else:
+        assert False, "Expected ValueError"
+
+
+def test_code_generator_rejects_empty_ai_response():
+    class EmptyProvider:
+        def generate(self, prompt):
+            return "   \n\n"
+
+    generator = CodeGenerator(EmptyProvider())
+
+    result = generator.generate(
+        original_code="def add(a, b):\n    return a + b",
+        user_request="Add type hints",
+    )
+
+    assert result == ""
+
+
+def test_code_generator_keeps_imports_not_in_supporting_context():
+    class FakeProvider:
+        def generate(self, prompt):
+            return (
+                "import os\n"
+                "import math\n\n"
+                "def calculate(radius):\n"
+                "    return math.pi * radius"
+            )
+
+    generator = CodeGenerator(FakeProvider())
+
+    result = generator.generate(
+        original_code="def calculate(radius):\n    return radius",
+        user_request="Use math and os",
+        supporting_context="import math",
+    )
+
+    assert "import os" in result
+    assert "import math" not in result
+    assert "def calculate" in result
+
+
+def test_code_generator_removes_markdown_code_fences():
+    class FakeProvider:
+        def generate(self, prompt):
+            return (
+                "```python\n"
+                "def calculate(radius):\n"
+                "    return radius * radius\n"
+                "```"
+            )
+
+    generator = CodeGenerator(FakeProvider())
+
+    result = generator.generate(
+        original_code="def calculate(radius):\n    return radius",
+        user_request="Square the radius",
+    )
+
+    assert result.startswith("def calculate")
+    assert "```" not in result
+    assert "return radius * radius" in result
+
+
+def test_code_generator_handles_explanation_before_code_fence():
+    class FakeProvider:
+        def generate(self, prompt):
+            return (
+                "Here is the modified code:\n"
+                "```python\n"
+                "def calculate(radius):\n"
+                "    return radius * radius\n"
+                "```"
+            )
+
+    generator = CodeGenerator(FakeProvider())
+
+    result = generator.generate(
+        original_code="def calculate(radius):\n    return radius",
+        user_request="Square the radius",
+    )
+
+    assert result.startswith("def calculate")
+    assert "Here is the modified code" not in result
+    assert "```" not in result
+
+
+def test_code_generator_handles_multiple_code_fences():
+    class FakeProvider:
+        def generate(self, prompt):
+            return (
+                "```python\n"
+                "def calculate(radius):\n"
+                "    return radius\n"
+                "```\n"
+                "Some explanation.\n"
+                "```python\n"
+                "def helper():\n"
+                "    return 1\n"
+                "```"
+            )
+
+    generator = CodeGenerator(FakeProvider())
+
+    result = generator.generate(
+        original_code="def calculate(radius):\n    return radius",
+        user_request="Add a helper",
+    )
+
+    assert "def calculate" in result
+    assert "def helper" in result
+    assert "```" not in result

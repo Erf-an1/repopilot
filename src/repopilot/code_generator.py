@@ -25,12 +25,32 @@ class CodeGenerator:
         while lines and not lines[-1].strip():
             lines.pop()
 
-        if (
-            len(lines) >= 2
-            and lines[0].strip().startswith("```")
-            and lines[-1].strip() == "```"
-        ):
-            lines = lines[1:-1]
+        code_blocks = []
+        index = 0
+
+        while index < len(lines):
+            if lines[index].strip().startswith("```"):
+                block_start = index + 1
+
+                block_end = next(
+                    (
+                        position
+                        for position in range(block_start, len(lines))
+                        if lines[position].strip() == "```"
+                    ),
+                    None,
+                )
+
+                if block_end is None:
+                    break
+
+                code_blocks.extend(lines[block_start:block_end])
+                index = block_end + 1
+            else:
+                index += 1
+
+        if code_blocks:
+            lines = code_blocks
 
         cleaned_code = textwrap.dedent("\n".join(lines)).rstrip("\n")
 
@@ -99,6 +119,9 @@ class CodeGenerator:
 
         if not isinstance(user_request, str) or not user_request.strip():
             raise ValueError("User request cannot be empty.")
+
+        if not isinstance(supporting_context, str):
+            raise ValueError("Supporting context must be a string.")
 
         prompt = f"""
 You are an AI software engineering assistant.
