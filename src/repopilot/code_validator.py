@@ -21,6 +21,14 @@ def validate_target_structure(
 ) -> bool:
     """Ensure the target definition keeps its original name and type."""
 
+    if (
+        not isinstance(original_code, str)
+        or not original_code.strip()
+        or not isinstance(modified_code, str)
+        or not modified_code.strip()
+    ):
+        return False
+
     try:
         original_tree = ast.parse(textwrap.dedent(original_code))
         modified_tree = ast.parse(textwrap.dedent(modified_code))

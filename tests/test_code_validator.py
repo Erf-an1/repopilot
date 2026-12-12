@@ -84,3 +84,22 @@ class Calculator:
         original_code,
         modified_code,
     ) is True
+
+
+@pytest.mark.parametrize(
+    ("original_code", "modified_code"),
+    [
+        (None, "def hello():\n    pass"),
+        ("def hello():\n    pass", None),
+        ("", "def hello():\n    pass"),
+        ("def hello():\n    pass", ""),
+    ],
+)
+def test_target_structure_rejects_invalid_input(
+    original_code,
+    modified_code,
+):
+    assert validate_target_structure(
+        original_code,
+        modified_code,
+    ) is False

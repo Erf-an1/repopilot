@@ -1273,3 +1273,33 @@ def test_assistant_rejects_invalid_natural_language_change_request(
 
     assert provider.last_prompt is None
     assert assistant.pending_change is None
+
+
+def test_assistant_rejects_applying_change_to_different_repository(tmp_path):
+    repo_a = tmp_path / "repo_a"
+    repo_b = tmp_path / "repo_b"
+    repo_a.mkdir()
+    repo_b.mkdir()
+
+    assistant, context_a, _, original_code = (
+        _create_pending_change_test_setup(repo_a)
+    )
+
+    source_b = repo_b / "geometry.py"
+    source_b.write_text(original_code, encoding="utf-8")
+
+    context_b = RepositoryContext(
+        project_path=repo_b,
+        analysis=context_a.analysis,
+    )
+
+    assistant.propose_change_from_request(
+        context_a,
+        "Add validation to calculate_area",
+    )
+
+    with pytest.raises(ValueError, match="different repository"):
+        assistant.apply_pending_change(context_b)
+
+    assert source_b.read_text(encoding="utf-8") == original_code
+    assert assistant.pending_change is not None

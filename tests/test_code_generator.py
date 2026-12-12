@@ -243,3 +243,28 @@ def test_code_generator_handles_multiple_code_fences():
     assert "def calculate" in result
     assert "def helper" in result
     assert "```" not in result
+
+
+def test_code_generator_ignores_non_python_code_fences():
+    class FakeProvider:
+        def generate(self, prompt):
+            return (
+                "```text\n"
+                "Here is an explanation.\n"
+                "```\n"
+                "```python\n"
+                "def calculate(radius):\n"
+                "    return radius * radius\n"
+                "```"
+            )
+
+    generator = CodeGenerator(FakeProvider())
+
+    result = generator.generate(
+        original_code="def calculate(radius):\n    return radius",
+        user_request="Square the radius",
+    )
+
+    assert result.startswith("def calculate")
+    assert "Here is an explanation" not in result
+    assert "return radius * radius" in result

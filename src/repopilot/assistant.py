@@ -430,6 +430,7 @@ class RepoPilotAssistant:
         )
 
         self.pending_change = {
+            "project_path": str(Path(context.project_path).resolve()),
             "file_path": relative_path,
             "original_content": original_content,
             "modified_target": result.modified_code,
@@ -443,7 +444,12 @@ class RepoPilotAssistant:
             raise ValueError("There is no pending change to apply.")
 
         change = self.pending_change
+        current_project_path = str(Path(context.project_path).resolve())
 
+        if change["project_path"] != current_project_path:
+            raise ValueError(
+                "Cannot apply a pending change to a different repository."
+            )
         applier = ChangeApplier(context.project_path)
 
         applier.apply(

@@ -29,7 +29,10 @@ class CodeGenerator:
         index = 0
 
         while index < len(lines):
-            if lines[index].strip().startswith("```"):
+            current_line = lines[index].strip()
+
+            if current_line.startswith("```"):
+                language = current_line[3:].strip().lower()
                 block_start = index + 1
 
                 block_end = next(
@@ -44,7 +47,9 @@ class CodeGenerator:
                 if block_end is None:
                     break
 
-                code_blocks.extend(lines[block_start:block_end])
+                if language in ("", "python", "py"):
+                    code_blocks.extend(lines[block_start:block_end])
+
                 index = block_end + 1
             else:
                 index += 1

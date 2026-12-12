@@ -147,6 +147,45 @@ class ChangeApplier:
 
         modified_target_node, modified_scope = self._find_target(modified_tree, start_line)
 
+        replacement_end_line = start_line + len(replacement_lines) - 1
+
+        parent_map = {
+            child: parent
+            for parent in ast.walk(modified_tree)
+            for child in ast.iter_child_nodes(parent)
+        }
+
+        modified_parent = parent_map.get(modified_target_node)
+
+        if modified_parent is None:
+            raise ValueError("Modified code has an invalid target structure.")
+
+        parent_statements = next(
+            (
+                value
+                for _, value in ast.iter_fields(modified_parent)
+                if isinstance(value, list)
+                and modified_target_node in value
+            ),
+            None,
+        )
+
+        if parent_statements is None:
+            raise ValueError("Modified code has an invalid target structure.")
+
+        replacement_statements = [
+            statement
+            for statement in parent_statements
+            if isinstance(statement, ast.stmt)
+            and start_line <= statement.lineno <= replacement_end_line
+        ]
+
+        if (
+            len(replacement_statements) != 1
+            or replacement_statements[0] is not modified_target_node
+        ):
+            raise ValueError("Modified code has an invalid target structure.")
+
         if (
             type(original_target) is not type(modified_target_node)
             or original_target.name != modified_target_node.name

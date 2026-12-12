@@ -408,3 +408,63 @@ def test_applier_preserves_file_permissions(tmp_path):
     )
 
     assert stat.S_IMODE(source.stat().st_mode) == 0o640
+
+
+def test_applier_rejects_additional_top_level_function(tmp_path):
+    source = tmp_path / "sample.py"
+
+    original = (
+        "def calculate():\n"
+        "    return 1\n"
+    )
+
+    modified_target = (
+        "def calculate():\n"
+        "    return 2\n\n"
+        "def delete_all():\n"
+        "    pass\n"
+    )
+
+    source.write_text(original, encoding="utf-8")
+    applier = ChangeApplier(tmp_path)
+
+    with pytest.raises(ValueError, match="target structure"):
+        applier.apply(
+            "sample.py",
+            original,
+            modified_target,
+            start_line=1,
+            end_line=2,
+        )
+
+    assert source.read_text(encoding="utf-8") == original
+
+
+def test_applier_rejects_additional_top_level_statement(tmp_path):
+    source = tmp_path / "sample.py"
+
+    original = (
+        "def calculate():\n"
+        "    return 1\n"
+    )
+
+    modified_target = (
+        "def calculate():\n"
+        "    return 2\n"
+        "\n"
+        "x = 100\n"
+    )
+
+    source.write_text(original, encoding="utf-8")
+    applier = ChangeApplier(tmp_path)
+
+    with pytest.raises(ValueError, match="target structure"):
+        applier.apply(
+            "sample.py",
+            original,
+            modified_target,
+            start_line=1,
+            end_line=2,
+        )
+
+    assert source.read_text(encoding="utf-8") == original
