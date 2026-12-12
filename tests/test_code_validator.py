@@ -1,6 +1,9 @@
 import pytest
 
-from repopilot.code_validator import validate_python_code
+from repopilot.code_validator import (
+    validate_python_code,
+    validate_target_structure,
+)
 
 
 def test_valid_python_code():
@@ -40,3 +43,44 @@ def test_valid_indented_method_code():
     )
 
     assert validate_python_code(code) is True
+
+def test_target_structure_rejects_additional_top_level_function():
+    original_code = """
+def calculate_area(radius):
+    return radius * radius
+"""
+
+    modified_code = """
+def calculate_area(radius):
+    return radius * radius
+
+def delete_all():
+    pass
+"""
+
+    assert validate_target_structure(
+        original_code,
+        modified_code,
+    ) is False
+
+
+def test_target_structure_allows_adding_method_to_class():
+    original_code = """
+class Calculator:
+    def calculate(self, value):
+        return value
+"""
+
+    modified_code = """
+class Calculator:
+    def calculate(self, value):
+        return value
+
+    def reset(self):
+        return 0
+"""
+
+    assert validate_target_structure(
+        original_code,
+        modified_code,
+    ) is True

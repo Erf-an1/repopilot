@@ -1,3 +1,4 @@
+import pytest
 from repopilot.code_proposal import (
     CodeChangeProposal,
     CodeProposalResult,
@@ -125,3 +126,33 @@ def test_proposal_rejects_changed_target_type():
         assert "target structure" in str(error).lower()
     else:
         assert False, "Expected ValueError for changed target type"
+
+
+def test_rejects_additional_top_level_function():
+    original_code = """
+def calculate_area(radius):
+    return radius * radius
+"""
+
+    generated_code = """
+def calculate_area(radius):
+    return radius * radius
+
+def delete_all():
+    pass
+"""
+
+    class MockProvider:
+        def generate(self, prompt):
+            return generated_code
+
+    proposal = CodeChangeProposal(MockProvider())
+
+    with pytest.raises(
+        ValueError,
+        match="invalid target structure",
+    ):
+        proposal.create(
+            original_code=original_code,
+            user_request="Add a function",
+        )

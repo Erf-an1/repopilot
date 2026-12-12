@@ -43,7 +43,7 @@ def validate_target_structure(
         if isinstance(node, target_types)
     ]
 
-    if not original_targets or not modified_targets:
+    if len(original_targets) != 1 or len(modified_targets) != 1:
         return False
 
     original_target = original_targets[0]
