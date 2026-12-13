@@ -10,11 +10,10 @@ from repopilot.providers.factory import get_provider
 def interactive_chat(context, assistant):
     print("\nRepoPilot Assistant")
     print("Commands:")
-    print("  /change <request> - Generate a code change proposal")
     print("  /ask <request>    - Ask the AI a question")
+    print("  /change <request> - Generate a code change proposal")
     print("  /apply            - Apply the pending change")
     print("  /reject           - Reject the pending change")
-    print("  /help             - Show commands")
     print("  exit              - Leave the assistant\n")
 
     while True:
@@ -31,15 +30,7 @@ def interactive_chat(context, assistant):
             command = user_request.lower()
 
             try:
-                if user_request.lower() == "/help":
-                    print("\nAvailable commands:")
-                    print("/change <request> - Generate a code change proposal")
-                    print("/ask <request> - Ask the AI a question")
-                    print("/apply - Apply the pending change")
-                    print("/reject - Reject the pending change")
-                    print("exit - Leave the assistant\n")
-                    continue
-                elif command == "/change" or command.startswith("/change "):
+                if command == "/change" or command.startswith("/change "):
                     request = user_request[len("/change"):].strip()
 
                     if not request:
@@ -51,10 +42,39 @@ def interactive_chat(context, assistant):
                         request,
                     )
 
-                    print("\nProposed changes:\n")
-                    print(result.diff or "No changes were generated.")
-                    print("\nOriginal files were not modified.")
-                    print("Use /apply to apply or /reject to discard.\n")
+                    print("\nProposed changes:")
+                    print("=" * 50)
+
+                    if getattr(result, "file_path", None) is not None:
+                        print(f"\nFile: {result.file_path}")
+
+                    if getattr(result, "target_name", None) is not None:
+                        print(
+                            f"Target: {getattr(result, 'target_type', 'unknown')} "
+                            f"'{result.target_name}'"
+                        )
+
+                    original_code = getattr(result, "original_code", None)
+                    if original_code is not None:
+                        print("\n--- Current Code ---")
+                        print(original_code)
+
+                    modified_code = getattr(result, "modified_code", None)
+                    if modified_code is not None:
+                        print("\n--- Proposed Code ---")
+                        print(modified_code)
+
+                    print("\n--- Diff ---")
+                    print(
+                        getattr(result, "diff", None)
+                        or "No changes were generated."
+                    )
+
+                    print("\n" + "-" * 50)
+                    print("Original files were not modified.")
+                    print("Use /apply to apply or /reject to discard.")
+                    print("=" * 50 + "\n")
+
 
                 elif command == "/apply":
                     applied_path = assistant.apply_pending_change(context)
@@ -126,9 +146,10 @@ def main(args=None):
         print(f"Error: {error}")
         return 1
 
-    report = generate_report(context)
+    if not parsed_args.chat:
+        report = generate_report(context)
+        print(report)
 
-    print(report)
     print("Analysis completed successfully.")
 
     if not parsed_args.chat:

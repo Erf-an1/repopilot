@@ -131,7 +131,7 @@ class CodeGenerator:
         prompt = f"""
 You are an AI software engineering assistant.
 
-Your task is to modify the provided target code according to the user's request.
+Your task is to modify exactly one existing Python target definition.
 
 Supporting Context:
 {supporting_context or "No additional context provided."}
@@ -142,16 +142,29 @@ Original Target Code:
 User Request:
 {user_request}
 
-Instructions:
-- Return the complete modified target code.
+Strict Instructions:
+- Return the complete modified target definition.
+- Preserve the target's original name and definition type.
+- Return exactly ONE top-level function, async function, or class definition.
+- Do not create additional top-level functions or classes.
+- Do not return a complete program or an entry point such as main().
+- Do not modify code outside the target definition.
+- Inspect the implementations of the existing helper functions in Supporting Context.
+- When an existing helper directly implements behavior requested by the user, call that helper instead of reimplementing the behavior inline.
+- Use the exact function name shown for that helper; do not substitute a guessed or more familiar name.
+- Do not invent calls to helpers that are not present in Supporting Context.
+- Use the file paths and suggested imports in Supporting Context to determine how to import helpers.
+- If a selected helper is relevant to a requested operation, do not replace its call with a built-in operator or duplicate implementation.
+- Do not recreate, replace, or invent helper functions that already exist in the repository.
+- If imports are needed, put them INSIDE the target function.
+  The tool replaces only the target definition, so top-level imports cannot be added.
+- Do not invent imports or functions that are not supported by the provided context.
 - Preserve existing behavior unless the request requires changing it.
 - Preserve the original target's leading indentation.
-- Use the supporting context to understand existing imports and names.
-- Do not add imports that are already present in the supporting context.
-- Do not include supporting context in the returned code.
-- Do not modify code outside the provided target.
+- Do not include Supporting Context in the returned code.
 - Do not include explanations or Markdown code fences.
-- Return only the modified source code.
+- Return only the modified target definition.
+- Do not add imports that are already present in the supporting context.
 """
 
         response = self.provider.generate(prompt)

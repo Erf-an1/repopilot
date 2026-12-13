@@ -18,12 +18,50 @@ class TargetSelector:
         if not candidates:
             return None
 
+        # Detect explicitly mentioned Python files.
+        mentioned_files = re.findall(
+            r"(?<![\w.-])[\w./\\-]+\.py\b",
+            user_request,
+            re.IGNORECASE,
+        )
+
+        if mentioned_files:
+            normalized_files = {
+                path.replace("\\", "/").strip("./").lower()
+                for path in mentioned_files
+            }
+
+            matching_candidates = [
+                candidate
+                for candidate in candidates
+                if candidate["file"].replace("\\", "/").strip("./").lower()
+                in normalized_files
+            ]
+
+            # Also allow a unique filename match when only its basename is given.
+            if not matching_candidates:
+                basenames = {
+                    path.rsplit("/", 1)[-1]
+                    for path in normalized_files
+                }
+
+                matching_candidates = [
+                    candidate
+                    for candidate in candidates
+                    if candidate["file"].replace("\\", "/").split("/")[-1].lower()
+                    in basenames
+                ]
+
+            if not matching_candidates:
+                return None
+
+            candidates = matching_candidates
+
         request_words = self._tokenize(user_request)
         scored_candidates = []
 
         for candidate in candidates:
             name_words = self._tokenize(candidate["name"])
-
             matching_words = set(name_words) & set(request_words)
 
             if not matching_words:
@@ -50,7 +88,6 @@ class TargetSelector:
         )
 
         highest_score = scored_candidates[0][0]
-
         best_candidates = [
             candidate
             for score, candidate in scored_candidates
@@ -61,6 +98,7 @@ class TargetSelector:
             return None
 
         return best_candidates[0]
+
 
     def _collect_candidates(
         self,

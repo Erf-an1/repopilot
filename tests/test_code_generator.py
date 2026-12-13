@@ -67,6 +67,35 @@ def test_code_generator_includes_supporting_context():
     assert "Do not add imports that are already present" in provider.prompt
 
 
+def test_code_generator_requires_relevant_existing_helpers_to_be_reused():
+    class RecordingProvider:
+        def __init__(self):
+            self.prompt = None
+
+        def generate(self, prompt):
+            self.prompt = prompt
+            return "def greet(name):\n    return name"
+
+    provider = RecordingProvider()
+    generator = CodeGenerator(provider)
+
+    generator.generate(
+        original_code="def greet(name):\n    print('Hello')",
+        user_request="Use the existing subtraction helper",
+        supporting_context=(
+            "Existing function: sub\n"
+            "File: subtract/sub.py\n"
+            "Suggested import: from subtract.sub import sub\n"
+            "Code:\n"
+            "def sub(a, b):\n    return a - b"
+        ),
+    )
+
+    assert "call that helper instead of reimplementing" in provider.prompt
+    assert "Use the exact function name shown" in provider.prompt
+    assert "do not replace its call with a built-in operator" in provider.prompt
+
+
 def test_code_generator_removes_duplicate_imports():
     class FakeProvider:
         def generate(self, prompt):

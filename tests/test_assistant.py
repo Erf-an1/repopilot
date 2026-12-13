@@ -1303,3 +1303,153 @@ def test_assistant_rejects_applying_change_to_different_repository(tmp_path):
 
     assert source_b.read_text(encoding="utf-8") == original_code
     assert assistant.pending_change is not None
+
+
+def test_change_includes_requested_functions_from_other_files(tmp_path):
+    files = {
+        "main.py": (
+            "def greet(name):\n"
+            "    print('Hello')\n"
+        ),
+        "add.py": (
+            "def add(a, b):\n"
+            "    return a + b\n"
+        ),
+        "mult.py": (
+            "def mult(a, b):\n"
+            "    return a * b\n"
+        ),
+        "subtract/sub.py": (
+            "def sub(a, b):\n"
+            "    return a - b\n"
+        ),
+        "subtract/devide/devide.py": (
+            "def devide(a, b):\n"
+            "    return a / b\n"
+        ),
+    }
+
+    for filename, source in files.items():
+        file_path = tmp_path / filename
+        file_path.parent.mkdir(parents=True, exist_ok=True)
+        file_path.write_text(source, encoding="utf-8")
+
+    analysis = {
+        "main.py": {
+            "functions": [
+                {"name": "greet", "line": 1, "end_line": 2}
+            ],
+            "classes": [],
+        },
+        "add.py": {
+            "functions": [
+                {"name": "add", "line": 1, "end_line": 2}
+            ],
+            "classes": [],
+        },
+        "mult.py": {
+            "functions": [
+                {"name": "mult", "line": 1, "end_line": 2}
+            ],
+            "classes": [],
+        },
+        "subtract/sub.py": {
+            "functions": [
+                {"name": "sub", "line": 1, "end_line": 2}
+            ],
+            "classes": [],
+        },
+        "subtract/devide/devide.py": {
+            "functions": [
+                {"name": "devide", "line": 1, "end_line": 2}
+            ],
+            "classes": [],
+        },
+    }
+
+    context = RepositoryContext(
+        project_path=tmp_path,
+        analysis=analysis,
+    )
+
+    class ValidProvider(AIProvider):
+        def __init__(self):
+            self.prompts = []
+
+        def generate(self, prompt):
+            self.prompts.append(prompt)
+            if "Available function candidates" in prompt:
+                return '{"selected_ids": ["F0001", "F0002", "F0003", "F0004"]}'
+            return (
+                "def greet(name):\n"
+                "    print(add(1, 2))\n"
+            )
+
+    provider = ValidProvider()
+    assistant = RepoPilotAssistant(provider)
+
+    assistant.propose_change_from_request(
+        context,
+        (
+            "Modify greet in main.py to display a menu with "
+            "add, subtract, multiply and devide options, "
+            "using the existing arithmetic functions."
+        ),
+    )
+
+    assert len(provider.prompts) == 2
+    selection_prompt, generation_prompt = provider.prompts
+
+    for function_name in ("add", "mult", "sub", "devide"):
+        assert f'"name": "{function_name}"' in selection_prompt
+        assert f"def {function_name}(" in selection_prompt
+        assert f"def {function_name}(" in generation_prompt
+
+    assert '"name": "greet"' not in selection_prompt
+    assert "Existing function: greet" not in generation_prompt
+
+
+def test_supporting_function_selection_ignores_invalid_model_response():
+    class InvalidProvider(AIProvider):
+        def generate(self, prompt):
+            return "not valid JSON"
+
+    assistant = RepoPilotAssistant(InvalidProvider())
+    candidates = [{
+        "id": "F0001",
+        "name": "calculate_total",
+        "file": "orders.py",
+        "metadata": {
+            "parameters": ["items"],
+            "calls": [],
+        },
+    }]
+
+    assert assistant._select_relevant_supporting_functions(
+        "Calculate the order total",
+        candidates,
+    ) == []
+
+
+def test_supporting_function_selection_rejects_unknown_ids():
+    class UnknownIdProvider(AIProvider):
+        def generate(self, prompt):
+            return '{"selected_ids": ["F0001", "F9999"]}'
+
+    assistant = RepoPilotAssistant(UnknownIdProvider())
+    candidates = [{
+        "id": "F0001",
+        "name": "calculate_total",
+        "file": "orders.py",
+        "metadata": {
+            "parameters": ["items"],
+            "calls": [],
+        },
+    }]
+
+    selected = assistant._select_relevant_supporting_functions(
+        "Calculate the order total",
+        candidates,
+    )
+
+    assert [candidate["id"] for candidate in selected] == ["F0001"]

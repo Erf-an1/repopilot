@@ -1,6 +1,7 @@
 
-import re
 import ast
+import json
+import re
 
 from repopilot.context import RepositoryContext, analyze_repository
 from repopilot.context_selector import (
@@ -41,6 +42,225 @@ class RepoPilotAssistant:
                     imports.append(import_code)
 
         return "\n".join(imports)
+
+    def _collect_supporting_function_candidates(
+        self,
+        context,
+        target_file: str,
+        target_metadata: dict,
+    ) -> list[dict]:
+        """Collect existing top-level functions except the change target."""
+        candidates = []
+
+        for relative_path, analysis in sorted(context.analysis.items()):
+            for function in analysis.get("functions", []):
+                if (
+                    relative_path == target_file
+                    and function.get("name") == target_metadata.get("name")
+                    and function.get("line") == target_metadata.get("line")
+                ):
+                    continue
+
+                try:
+                    source_code = extract_code(
+                        context.project_path / relative_path,
+                        function["line"],
+                        function["end_line"],
+                    )
+                except (KeyError, OSError, UnicodeDecodeError, ValueError):
+                    continue
+
+                candidates.append({
+                    "name": function.get("name"),
+                    "file": relative_path,
+                    "metadata": function,
+                    "code": source_code,
+                })
+
+        for index, candidate in enumerate(candidates, start=1):
+            candidate["id"] = f"F{index:04d}"
+
+        return candidates
+
+    def _select_relevant_supporting_functions(
+        self,
+        user_request: str,
+        candidates: list[dict],
+    ) -> list[dict]:
+        """Ask the provider to select relevant functions from a fixed allowlist."""
+        if not candidates:
+            return []
+
+        candidate_summaries = [
+            {
+                "id": candidate["id"],
+                "name": candidate["name"],
+                "file": candidate["file"],
+                "parameters": candidate["metadata"].get("parameters", []),
+                "calls": candidate["metadata"].get("calls", []),
+                "code": candidate.get("code", ""),
+            }
+            for candidate in candidates
+        ]
+
+        prompt = f"""
+You are selecting existing helper functions from a Python repository.
+Choose only functions that are relevant to fulfilling the user's request.
+The target function is not included in the candidate list.
+
+User request:
+{user_request}
+
+Available function candidates (the IDs are authoritative):
+{json.dumps(candidate_summaries, ensure_ascii=False, indent=2)}
+
+Return only a JSON object in this exact format:
+{{"selected_ids": ["F0001", "F0002"]}}
+
+Selection guidance:
+- Inspect the implementation of every candidate, not only its name.
+- Match the behavior requested by the user to the behavior implemented by each function.
+- A function may be relevant even when its name is abbreviated, unconventional, or different from the wording in the request.
+- Select every candidate whose implementation directly provides a requested behavior.
+- Do not select a candidate based only on a similar name when its implementation does not match.
+
+Rules:
+- Select IDs only from the provided candidate list.
+- Do not invent function names or IDs.
+- Do not select unrelated functions merely to increase the selection.
+- If no candidate is relevant, return {{"selected_ids": []}}.
+- Return valid JSON only, without Markdown fences or explanations.
+""".strip()
+
+        try:
+            response = self.provider.generate(prompt)
+            if not isinstance(response, str):
+                return []
+
+            parsed = json.loads(response.strip())
+            selected_ids = parsed.get("selected_ids")
+            if not isinstance(selected_ids, list):
+                return []
+        except (ValueError, TypeError, AttributeError):
+            return []
+
+        candidates_by_id = {
+            candidate["id"]: candidate
+            for candidate in candidates
+        }
+        selected = []
+        seen = set()
+
+        for candidate_id in selected_ids:
+            if (
+                isinstance(candidate_id, str)
+                and candidate_id in candidates_by_id
+                and candidate_id not in seen
+            ):
+                selected.append(candidates_by_id[candidate_id])
+                seen.add(candidate_id)
+
+        return selected
+
+    def _extract_change_supporting_context(
+        self,
+        context,
+        relative_path: str,
+        user_request: str,
+        target_metadata: dict,
+    ) -> str:
+        """Collect imports and semantically selected existing helper functions."""
+        parts = []
+        existing_imports = self._extract_import_context(
+            context,
+            relative_path,
+        )
+
+        if existing_imports:
+            parts.append(
+                f"Existing imports in target file ({relative_path}):\n"
+                f"{existing_imports}"
+            )
+
+        candidates = self._collect_supporting_function_candidates(
+            context,
+            relative_path,
+            target_metadata,
+        )
+        selected_candidates = self._select_relevant_supporting_functions(
+            user_request,
+            candidates,
+        )
+
+        included = set()
+
+        for candidate in selected_candidates:
+            name = candidate["name"]
+            file_path = candidate["file"]
+            metadata = candidate["metadata"]
+            key = (file_path, metadata.get("line"), name)
+
+            if key in included:
+                continue
+
+            included.add(key)
+            code = extract_code(
+                context.project_path / file_path,
+                metadata["line"],
+                metadata["end_line"],
+            )
+
+            module_parts = list(Path(file_path).with_suffix("").parts)
+            if module_parts and module_parts[-1] == "__init__":
+                module_parts.pop()
+            module_name = ".".join(module_parts)
+
+            import_hint = (
+                f"Suggested import: from {module_name} import {name}"
+                if module_name
+                else f"Function name: {name}"
+            )
+
+            selected_function = {
+                "file": file_path,
+                "function": metadata,
+                "code": code,
+            }
+
+            parts.append(
+                f"Existing function: {name}\n"
+                f"File: {file_path}\n"
+                f"{import_hint}\n"
+                f"Code:\n{code}"
+            )
+
+            dependencies = select_called_functions(
+                context=context,
+                selected_function=selected_function,
+            )
+
+            for dependency in dependencies:
+                dependency_name = dependency["function"]["name"]
+                dependency_key = (
+                    dependency["file"],
+                    dependency["function"].get("line"),
+                    dependency_name,
+                )
+
+                if dependency_key in included:
+                    continue
+
+                included.add(dependency_key)
+                parts.append(
+                    f"Related existing function: {dependency_name}\n"
+                    f"File: {dependency['file']}\n"
+                    f"Code:\n{dependency['code']}"
+                )
+
+        if not parts:
+            return "No matching existing helper functions were found."
+
+        return "\n\n".join(parts)
 
     def _name_matches_request(
         self,
@@ -416,10 +636,17 @@ class RepoPilotAssistant:
             lines[start_line - 1:end_line]
         )
 
-        supporting_context = self._extract_import_context(
+        supporting_context = self._extract_change_supporting_context(
             context,
             relative_path,
+            user_request,
+            metadata,
         )
+
+        #####
+        print("\n===== SUPPORTING CONTEXT =====")
+        print(supporting_context)
+        #####
 
         proposal = CodeChangeProposal(self.provider)
 
@@ -438,7 +665,12 @@ class RepoPilotAssistant:
             "end_line": end_line,
         }
 
+        result.target_type = target["type"]
+        result.target_name = target["name"]
+        result.file_path = relative_path
+
         return result
+
     def apply_pending_change(self, context):
         if self.pending_change is None:
             raise ValueError("There is no pending change to apply.")

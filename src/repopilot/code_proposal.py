@@ -13,6 +13,9 @@ class CodeProposalResult:
     original_code: str
     modified_code: str
     diff: str
+    target_type: str = ""
+    target_name: str = ""
+    file_path: str = ""
 
 
 class CodeChangeProposal:
@@ -37,6 +40,9 @@ class CodeChangeProposal:
             user_request=user_request,
             supporting_context=supporting_context,
         )
+
+        print("\n===== GENERATED CODE =====")
+        print(modified_code)
 
         if not validate_python_code(modified_code):
             raise ValueError("AI generated invalid Python code.")

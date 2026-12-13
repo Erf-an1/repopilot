@@ -247,3 +247,88 @@ def test_selector_returns_none_when_only_shared_word_matches(tmp_path):
     )
 
     assert result is None
+
+
+
+def test_selector_prefers_target_in_explicit_file(tmp_path):
+    context = RepositoryContext(
+        project_path=tmp_path,
+        analysis={
+            "main.py": {
+                "functions": [
+                    {"name": "greet", "line": 1, "end_line": 3},
+                ],
+                "classes": [],
+            },
+            "add.py": {
+                "functions": [
+                    {"name": "add", "line": 1, "end_line": 3},
+                ],
+                "classes": [],
+            },
+            "subtract.py": {
+                "functions": [
+                    {"name": "add", "line": 1, "end_line": 3},
+                ],
+                "classes": [],
+            },
+        },
+    )
+
+    result = TargetSelector().select_target(
+        context,
+        "Modify greet in main.py to provide add and subtract operations",
+    )
+
+    assert result is not None
+    assert result["name"] == "greet"
+    assert result["file"] == "main.py"
+
+
+def test_selector_returns_none_for_duplicate_names_in_same_file(tmp_path):
+    context = RepositoryContext(
+        project_path=tmp_path,
+        analysis={
+            "main.py": {
+                "functions": [
+                    {"name": "calculate", "line": 1, "end_line": 3},
+                    {"name": "calculate", "line": 5, "end_line": 7},
+                ],
+                "classes": [],
+            },
+        },
+    )
+
+    result = TargetSelector().select_target(
+        context,
+        "Modify calculate in main.py",
+    )
+
+    assert result is None
+
+
+def test_selector_returns_none_when_explicit_file_does_not_exist(tmp_path):
+    context = RepositoryContext(
+        project_path=tmp_path,
+        analysis={
+            "main.py": {
+                "functions": [
+                    {"name": "greet", "line": 1, "end_line": 3},
+                ],
+                "classes": [],
+            },
+            "add.py": {
+                "functions": [
+                    {"name": "add", "line": 1, "end_line": 3},
+                ],
+                "classes": [],
+            },
+        },
+    )
+
+    result = TargetSelector().select_target(
+        context,
+        "Modify greet in missing.py",
+    )
+
+    assert result is None
