@@ -2,10 +2,194 @@
 import ast
 import re
 import textwrap
+import difflib
 
 class CodeGenerator:
     def __init__(self, provider):
         self.provider = provider
+
+    @staticmethod
+    def _context_imports(supporting_context: str) -> list[str]:
+        imports = []
+        for line in supporting_context.splitlines():
+            stripped = line.strip()
+            if stripped.startswith("Suggested import:"):
+                statement = stripped.partition(":")[2].strip()
+                if statement.startswith(("import ", "from ")):
+                    try:
+                        ast.parse(statement)
+                    except SyntaxError:
+                        continue
+                    imports.append(statement)
+        return list(dict.fromkeys(imports))
+
+    @staticmethod
+    def _move_imports_into_target(code: str, required_imports: list[str]) -> str:
+        """Keep only the target definition and place imports inside its function."""
+        try:
+            tree = ast.parse(code)
+        except SyntaxError:
+            return code
+
+        target = next(
+            (
+                node for node in tree.body
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+            ),
+            None,
+        )
+        if target is None:
+            return code
+
+        imports = list(required_imports)
+        retained_segments = []
+        for node in tree.body:
+            statement = ast.get_source_segment(code, node)
+            if not statement:
+                continue
+            if isinstance(node, (ast.Import, ast.ImportFrom)):
+                imports.append(statement)
+            else:
+                retained_segments.append(statement)
+
+        imports = list(dict.fromkeys(imports))
+        if not retained_segments:
+            return code
+        retained_code = "\n\n".join(retained_segments)
+        if not imports:
+            return retained_code
+
+        try:
+            retained_tree = ast.parse(retained_code)
+        except SyntaxError:
+            return code
+        target = next(
+            (
+                node for node in retained_tree.body
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+            ),
+            None,
+        )
+        if target is None:
+            return retained_code
+        segment = ast.get_source_segment(retained_code, target)
+        if not segment:
+            return retained_code
+
+        present_imports = {
+            ast.dump(node, include_attributes=False)
+            for node in ast.walk(ast.parse(segment))
+            if isinstance(node, (ast.Import, ast.ImportFrom))
+        }
+        imports = [
+            statement for statement in imports
+            if ast.dump(
+                ast.parse(statement).body[0],
+                include_attributes=False,
+            ) not in present_imports
+        ]
+        if not imports:
+            return retained_code
+
+        if isinstance(target, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            body = target.body
+            insert_after = 0
+            if body and isinstance(body[0], ast.Expr) and isinstance(
+                body[0].value, (ast.Constant,)
+            ) and isinstance(getattr(body[0].value, "value", None), str):
+                insert_after = body[0].end_lineno
+            elif body:
+                insert_after = body[0].lineno - 1
+
+            lines = segment.splitlines()
+            import_lines = [f"    {statement}" for statement in imports]
+            lines[insert_after:insert_after] = import_lines
+            modified_target = "\n".join(lines)
+            return CodeGenerator._replace_target_segment(retained_code, target, modified_target)
+
+        # Class-scope imports are not visible to method global-name lookup.
+        # Put imports into each method that calls one of the imported names.
+        class_tree = ast.parse(segment)
+        import_names = set()
+        for statement in imports:
+            try:
+                import_node = ast.parse(statement).body[0]
+            except (SyntaxError, IndexError):
+                continue
+            if isinstance(import_node, ast.Import):
+                import_names.update(
+                    alias.asname or alias.name.split(".")[0]
+                    for alias in import_node.names
+                )
+            elif isinstance(import_node, ast.ImportFrom):
+                import_names.update(
+                    alias.asname or alias.name
+                    for alias in import_node.names
+                )
+
+        method_nodes = [
+            node for node in ast.walk(class_tree)
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        ]
+        lines = segment.splitlines()
+        for method in sorted(method_nodes, key=lambda item: item.lineno, reverse=True):
+            used = {
+                node.func.id for node in ast.walk(method)
+                if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+            } & import_names
+            if not used or not method.body:
+                continue
+            insert_after = 0
+            if isinstance(method.body[0], ast.Expr) and isinstance(
+                method.body[0].value, (ast.Constant,)
+            ) and isinstance(getattr(method.body[0].value, "value", None), str):
+                insert_after = method.body[0].end_lineno
+            else:
+                insert_after = method.body[0].lineno - 1
+            indent = " " * (method.col_offset + 4)
+            lines[insert_after:insert_after] = [
+                f"{indent}{statement}" for statement in imports
+            ]
+        modified_target = "\n".join(lines)
+        return CodeGenerator._replace_target_segment(
+            retained_code, target, modified_target
+        )
+
+    @staticmethod
+    def _replace_target_segment(source: str, target: ast.AST, replacement: str) -> str:
+        lines = source.splitlines()
+        start = target.lineno - 1
+        end = target.end_lineno
+        return "\n".join(lines[:start] + replacement.splitlines() + lines[end:])
+
+    @staticmethod
+    def _reject_near_miss_helper_names(code: str, supporting_context: str) -> None:
+        helper_names = re.findall(
+            r"Existing function:\s*([A-Za-z_]\w*)",
+            supporting_context,
+        )
+        if not helper_names:
+            return
+        try:
+            tree = ast.parse(textwrap.dedent(code))
+        except SyntaxError:
+            return
+        called_names = {
+            node.func.id for node in ast.walk(tree)
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+        }
+        for called_name in called_names:
+            if called_name in helper_names:
+                continue
+            close_matches = difflib.get_close_matches(
+                called_name, helper_names, n=1, cutoff=0.78
+            )
+            if close_matches:
+                raise ValueError(
+                    f"Generated code calls '{called_name}', but the available "
+                    f"helper is named '{close_matches[0]}'. Use the exact "
+                    "identifier supplied in Supporting Context."
+                )
 
     def _clean_response(
         self,
@@ -96,6 +280,19 @@ class CodeGenerator:
             except SyntaxError:
                 pass
 
+        # The target applier replaces only the target definition. Discard any
+        # module-level imports returned by the model and place required imports
+        # inside the function/method that will use them.
+        required_imports = self._context_imports(supporting_context)
+        cleaned_code = self._move_imports_into_target(
+            cleaned_code,
+            required_imports,
+        )
+        self._reject_near_miss_helper_names(
+            cleaned_code,
+            supporting_context,
+        )
+
         original_lines = original_code.splitlines()
 
         base_indent = ""
@@ -152,6 +349,10 @@ Strict Instructions:
 - Inspect the implementations of the existing helper functions in Supporting Context.
 - When an existing helper directly implements behavior requested by the user, call that helper instead of reimplementing the behavior inline.
 - Use the exact function name shown for that helper; do not substitute a guessed or more familiar name.
+- Treat every helper name in Supporting Context as an exact Python identifier.
+- Copy helper identifiers character-for-character; never correct spelling or invent abbreviations.
+- If the available helper is named "devide", call "devide", not "divide".
+- If the available helper is named "mult", call "mult", not "mul".
 - Do not invent calls to helpers that are not present in Supporting Context.
 - Use the file paths and suggested imports in Supporting Context to determine how to import helpers.
 - If a selected helper is relevant to a requested operation, do not replace its call with a built-in operator or duplicate implementation.

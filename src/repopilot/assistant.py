@@ -114,8 +114,8 @@ User request:
 Available function candidates (the IDs are authoritative):
 {json.dumps(candidate_summaries, ensure_ascii=False, indent=2)}
 
-Return only a JSON object in this exact format:
-{{"selected_ids": ["F0001", "F0002"]}}
+Return one JSON object with this structure:
+{{"selected_ids": []}}
 
 Selection guidance:
 - Inspect the implementation of every candidate, not only its name.
@@ -137,12 +137,27 @@ Rules:
             if not isinstance(response, str):
                 return []
 
-            parsed = json.loads(response.strip())
+            response_text = response.strip()
+            # Models sometimes wrap otherwise valid JSON in Markdown fences
+            # or add a short preamble. Decode the first JSON object safely.
+            decoder = json.JSONDecoder()
+            parsed = None
+            for position, character in enumerate(response_text):
+                if character != "{":
+                    continue
+                try:
+                    parsed, _ = decoder.raw_decode(response_text[position:])
+                    break
+                except ValueError:
+                    continue
+
+            if not isinstance(parsed, dict):
+                parsed = {}
             selected_ids = parsed.get("selected_ids")
             if not isinstance(selected_ids, list):
-                return []
+                selected_ids = []
         except (ValueError, TypeError, AttributeError):
-            return []
+            selected_ids = []
 
         candidates_by_id = {
             candidate["id"]: candidate
@@ -159,6 +174,21 @@ Rules:
             ):
                 selected.append(candidates_by_id[candidate_id])
                 seen.add(candidate_id)
+
+        # Exact identifiers explicitly named by the user are authoritative.
+        # This is generic identifier matching, not a domain-specific alias map.
+        explicitly_named = [
+            candidate
+            for candidate in candidates
+            if self._name_matches_request(
+                candidate.get("name", ""),
+                user_request,
+            )
+        ]
+        for candidate in explicitly_named:
+            if candidate["id"] not in seen:
+                selected.append(candidate)
+                seen.add(candidate["id"])
 
         return selected
 
@@ -251,9 +281,21 @@ Rules:
                     continue
 
                 included.add(dependency_key)
+                dependency_module_parts = list(
+                    Path(dependency["file"]).with_suffix("").parts
+                )
+                if dependency_module_parts and dependency_module_parts[-1] == "__init__":
+                    dependency_module_parts.pop()
+                dependency_module = ".".join(dependency_module_parts)
+                dependency_import = (
+                    f"Suggested import: from {dependency_module} import {dependency_name}"
+                    if dependency_module
+                    else ""
+                )
                 parts.append(
                     f"Related existing function: {dependency_name}\n"
                     f"File: {dependency['file']}\n"
+                    f"{dependency_import}\n"
                     f"Code:\n{dependency['code']}"
                 )
 

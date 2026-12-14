@@ -297,3 +297,57 @@ def test_code_generator_ignores_non_python_code_fences():
     assert result.startswith("def calculate")
     assert "Here is an explanation" not in result
     assert "return radius * radius" in result
+
+
+
+def test_code_generator_places_suggested_imports_inside_target_function():
+    class FakeProvider:
+        def generate(self, prompt):
+            return (
+                "from helpers import calculate\n"
+                "def greet(name):\n"
+                "    return calculate(name)"
+            )
+
+    context = (
+        "Existing function: calculate\n"
+        "File: helpers.py\n"
+        "Suggested import: from helpers import calculate\n"
+        "Code:\n"
+        "def calculate(value):\n"
+        "    return value"
+    )
+    result = CodeGenerator(FakeProvider()).generate(
+        original_code="def greet(name):\n    return name",
+        user_request="Use calculate",
+        supporting_context=context,
+    )
+
+    assert result.startswith("def greet")
+    assert "    from helpers import calculate" in result
+    assert not result.startswith("from helpers")
+
+
+def test_code_generator_rejects_near_miss_helper_identifier():
+    class FakeProvider:
+        def generate(self, prompt):
+            return (
+                "def greet(name):\n"
+                "    return divide(8, 2)"
+            )
+
+    context = (
+        "Existing function: devide\n"
+        "Suggested import: from arithmetic import devide\n"
+    )
+
+    try:
+        CodeGenerator(FakeProvider()).generate(
+            original_code="def greet(name):\n    return name",
+            user_request="Use the existing division helper",
+            supporting_context=context,
+        )
+    except ValueError as error:
+        assert "devide" in str(error)
+    else:
+        assert False, "Expected near-miss helper identifier to be rejected"

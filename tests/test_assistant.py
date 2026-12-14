@@ -1453,3 +1453,81 @@ def test_supporting_function_selection_rejects_unknown_ids():
     )
 
     assert [candidate["id"] for candidate in selected] == ["F0001"]
+
+
+
+def test_supporting_selection_prompt_has_no_positionally_anchoring_example():
+    class RecordingProvider(AIProvider):
+        def __init__(self):
+            self.prompt = ""
+
+        def generate(self, prompt):
+            self.prompt = prompt
+            return '{"selected_ids": ["F0001"]}'
+
+    provider = RecordingProvider()
+    assistant = RepoPilotAssistant(provider)
+    candidates = [
+        {
+            "id": "F0001",
+            "name": "first_helper",
+            "file": "first.py",
+            "metadata": {"parameters": [], "calls": []},
+            "code": "def first_helper():\\n    return 1",
+        }
+    ]
+
+    assistant._select_relevant_supporting_functions(
+        "Use first_helper",
+        candidates,
+    )
+
+    assert '{{"selected_ids": ["F0001", "F0002"]}}' not in provider.prompt
+    assert 'Return one JSON object with this structure:' in provider.prompt
+
+
+def test_supporting_selection_parses_json_inside_markdown_fence():
+    class FencedProvider(AIProvider):
+        def generate(self, prompt):
+            return '```json\\n{"selected_ids": ["F0001"]}\\n```'
+
+    assistant = RepoPilotAssistant(FencedProvider())
+    candidates = [
+        {
+            "id": "F0001",
+            "name": "calculate_total",
+            "file": "orders.py",
+            "metadata": {"parameters": [], "calls": []},
+        }
+    ]
+
+    selected = assistant._select_relevant_supporting_functions(
+        "Calculate the total",
+        candidates,
+    )
+
+    assert [item["name"] for item in selected] == ["calculate_total"]
+
+
+def test_supporting_selection_always_includes_exactly_named_helpers():
+    class PartialProvider(AIProvider):
+        def generate(self, prompt):
+            return '{"selected_ids": ["F0001"]}'
+
+    assistant = RepoPilotAssistant(PartialProvider())
+    candidates = [
+        {
+            "id": f"F000{i}",
+            "name": name,
+            "file": f"{name}.py",
+            "metadata": {"parameters": [], "calls": []},
+        }
+        for i, name in enumerate(("add", "mult", "sub", "devide"), start=1)
+    ]
+
+    selected = assistant._select_relevant_supporting_functions(
+        "Use add and devide",
+        candidates,
+    )
+
+    assert {item["name"] for item in selected} == {"add", "devide"}
