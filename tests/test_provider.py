@@ -1,4 +1,3 @@
-
 import pytest
 
 from repopilot.providers.base import AIProvider

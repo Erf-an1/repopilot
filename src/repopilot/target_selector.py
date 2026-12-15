@@ -1,4 +1,3 @@
-
 import re
 
 from repopilot.context import RepositoryContext

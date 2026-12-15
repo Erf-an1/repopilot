@@ -1,4 +1,3 @@
-
 from pathlib import Path
 
 from repopilot.__main__ import main
