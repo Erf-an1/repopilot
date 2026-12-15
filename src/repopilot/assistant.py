@@ -672,6 +672,45 @@ Rules:
         # Keep the original line endings for ChangeApplier.
         original_content = file_path.read_bytes().decode("utf-8")
 
+        try:
+            current_tree = ast.parse(original_content)
+        except SyntaxError as exc:
+            raise ValueError(
+                "Target file contains invalid Python syntax."
+            ) from exc
+
+        current_target = next(
+            (
+                node
+                for node in ast.walk(current_tree)
+                if isinstance(
+                    node,
+                    (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef),
+                )
+                and node.lineno == start_line
+            ),
+            None,
+        )
+
+        current_type = None
+        if isinstance(current_target, ast.ClassDef):
+            current_type = "class"
+        elif isinstance(
+            current_target,
+            (ast.FunctionDef, ast.AsyncFunctionDef),
+        ):
+            current_type = "function"
+
+        if (
+            current_target is None
+            or current_target.name != target["name"]
+            or current_type != target["type"]
+            or current_target.end_lineno != end_line
+        ):
+            raise ValueError(
+                "The target no longer matches the analyzed repository structure."
+            )
+
         lines = original_content.splitlines()
         original_code = "\n".join(
             lines[start_line - 1:end_line]
@@ -683,11 +722,6 @@ Rules:
             user_request,
             metadata,
         )
-
-        #####
-        print("\n===== SUPPORTING CONTEXT =====")
-        print(supporting_context)
-        #####
 
         proposal = CodeChangeProposal(self.provider)
 

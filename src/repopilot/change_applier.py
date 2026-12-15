@@ -75,6 +75,7 @@ class ChangeApplier:
 
         return target, tuple(reversed(scope))
 
+
     def apply(
         self,
         file_path,
@@ -98,7 +99,6 @@ class ChangeApplier:
             raise ValueError("Invalid target line range.")
 
         path = self._resolve_path(file_path)
-
         current_bytes = path.read_bytes()
 
         try:
@@ -113,17 +113,15 @@ class ChangeApplier:
                 "File has changed since the proposal was created."
             )
 
-        original_content = normalize(original_content)
-        modified_target = normalize(modified_target)
-
-        original_lines = original_content.splitlines(keepends=True)
+        original_lines = current_content.splitlines(keepends=True)
 
         if end_line > len(original_lines):
             raise ValueError("Target line range exceeds the file length.")
 
-        original_tree = self._parse(original_content)
-
-        original_target, original_scope = self._find_target(original_tree, start_line)
+        original_tree = self._parse(current_content)
+        original_target, original_scope = self._find_target(
+            original_tree, start_line
+        )
 
         if original_target.end_lineno != end_line:
             raise ValueError("Target line range does not match its AST structure.")
@@ -133,8 +131,23 @@ class ChangeApplier:
         if not replacement_lines:
             raise ValueError("Modified target is empty.")
 
-        if not replacement_lines[-1].endswith("\n"):
-            replacement_lines[-1] += "\n"
+        original_target_lines = original_lines[start_line - 1:end_line]
+
+        target_line_ending = (
+            "\r\n"
+            if original_target_lines[0].endswith("\r\n")
+            else "\n"
+        )
+
+        replacement_lines = [
+            line.rstrip("\r\n") + target_line_ending
+            if line.endswith(("\r\n", "\n"))
+            else line
+            for line in replacement_lines
+        ]
+
+        if not replacement_lines[-1].endswith(("\r\n", "\n")):
+            replacement_lines[-1] += target_line_ending
 
         new_lines = (
             original_lines[: start_line - 1]
@@ -145,7 +158,9 @@ class ChangeApplier:
         modified_content = "".join(new_lines)
         modified_tree = self._parse(modified_content)
 
-        modified_target_node, modified_scope = self._find_target(modified_tree, start_line)
+        modified_target_node, modified_scope = self._find_target(
+            modified_tree, start_line
+        )
 
         replacement_end_line = start_line + len(replacement_lines) - 1
 
@@ -193,11 +208,7 @@ class ChangeApplier:
         ):
             raise ValueError("Modified code has an invalid target structure.")
 
-        if b"\r\n" in current_bytes:
-            modified_content = modified_content.replace("\n", "\r\n")
-
         modified_bytes = modified_content.encode("utf-8")
-
         original_mode = stat.S_IMODE(path.stat().st_mode)
 
         file_descriptor, temporary_path = tempfile.mkstemp(

@@ -41,9 +41,6 @@ class CodeChangeProposal:
             supporting_context=supporting_context,
         )
 
-        print("\n===== GENERATED CODE =====")
-        print(modified_code)
-
         if not validate_python_code(modified_code):
             raise ValueError("AI generated invalid Python code.")
 

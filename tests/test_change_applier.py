@@ -468,3 +468,42 @@ def test_applier_rejects_additional_top_level_statement(tmp_path):
         )
 
     assert source.read_text(encoding="utf-8") == original
+
+
+def test_applier_preserves_mixed_line_endings(tmp_path):
+    source = tmp_path / "sample.py"
+
+    original = (
+        "def calculate():\r\n"
+        "    return 1\n"
+        "\n"
+        "def other():\n"
+        "    return 2\n"
+    )
+
+    modified_target = (
+        "def calculate():\n"
+        "    return 10\n"
+    )
+
+    expected = (
+        "def calculate():\r\n"
+        "    return 10\r\n"
+        "\n"
+        "def other():\n"
+        "    return 2\n"
+    )
+
+    source.write_bytes(original.encode("utf-8"))
+
+    applier = ChangeApplier(tmp_path)
+
+    applier.apply(
+        "sample.py",
+        original,
+        modified_target,
+        start_line=1,
+        end_line=2,
+    )
+
+    assert source.read_bytes() == expected.encode("utf-8")

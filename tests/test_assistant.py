@@ -1530,3 +1530,71 @@ def test_supporting_selection_always_includes_exactly_named_helpers():
     )
 
     assert {item["name"] for item in selected} == {"add", "devide"}
+
+
+def test_assistant_rejects_target_moved_after_analysis(tmp_path):
+    source_file = tmp_path / "geometry.py"
+
+    # Initial file state when repository analysis is performed.
+    source_file.write_text(
+        "def calculate_area(radius):\n"
+        "    return 3.14 * radius ** 2\n"
+        "\n"
+        "def calculate_diameter(radius):\n"
+        "    return 2 * radius\n",
+        encoding="utf-8",
+    )
+
+    context = RepositoryContext(
+        project_path=tmp_path,
+        analysis={
+            "geometry.py": {
+                "functions": [
+                    {
+                        "name": "calculate_area",
+                        "line": 1,
+                        "end_line": 2,
+                    },
+                    {
+                        "name": "calculate_diameter",
+                        "line": 4,
+                        "end_line": 5,
+                    },
+                ],
+                "classes": [],
+            }
+        },
+    )
+
+    class RecordingProvider(AIProvider):
+        def generate(self, prompt):
+            if "Available function candidates" in prompt:
+                return '{"selected_ids": []}'
+
+            return (
+                "def calculate_diameter(radius):\n"
+                "    if radius < 0:\n"
+                "        raise ValueError('Invalid radius')\n"
+                "    return 2 * radius"
+            )
+
+    provider = RecordingProvider()
+    assistant = RepoPilotAssistant(provider)
+
+    # Move calculate_area below calculate_diameter after analysis.
+    source_file.write_text(
+        "def calculate_diameter(radius):\n"
+        "    return 2 * radius\n"
+        "\n"
+        "def calculate_area(radius):\n"
+        "    return 3.14 * radius ** 2\n",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(ValueError, match="target"):
+        assistant.propose_change_from_request(
+            context=context,
+            user_request="Add validation to calculate_area",
+        )
+
+    assert assistant.pending_change is None
