@@ -26,86 +26,86 @@ The main conceptual execution flow is:
                           |
                           v
                  Command-Line Interface
-                     (__main__.py)
+                      (__main__.py)
                           |
-              +-----------+-----------+
-              |                       |
-              v                       v
-       Repository Analysis       AI Assistant
-              |                  (assistant.py)
-              v                       |
-           Scanner                   |
-              |                      |
-              v                      |
-           Analyzer                  |
-              |                      |
-              v                      |
-           Resolver                  |
-              |                      |
-              v                      |
-       Dependency Graph              |
-              |                      |
-              v                      |
-           Context <-----------------+
-              |
-              v
-       Context Selection
-              |
-       +------+------+
-       |             |
-       v             v
- Target Selector  Context Selector
-       |             |
-       +------+------+
-              |
-              v
-        Prompt Builder
-              |
-              v
-        Provider Layer
-              |
-       +------+------+
-       |             |
-       v             v
-  Mock Provider  LM Studio Provider
-       |             |
-       +------+------+
-              |
-              v
-         AI Response
-              |
-              v
-       Code Proposal
-              |
-              v
-       Code Generator
-              |
-              v
-       Code Validator
-              |
-              v
-       Diff Generator
-              |
-              v
-        User Reviews Diff
-              |
-       +------+------+
-       |             |
-       v             v
-     /reject       /apply
-       |             |
-       v             v
- Discard Pending  Change Applier
-                  (change_applier.py)
+               +-----------+-----------+
+               |                       |
+               v                       v
+        Repository Analysis       AI Assistant
+               |                  (assistant.py)
+               v                       |
+            Scanner                   |
+               |                      |
+               v                      |
+            Analyzer                  |
+               |                      |
+               v                      |
+            Resolver                  |
+               |                      |
+               v                      |
+        Dependency Graph              |
+               |                      |
+               v                      |
+            Context <-----------------+
+               |
+               v
+        Context Selection
+               |
+        +------+------+
+        |             |
+        v             v
+  Target Selector  Context Selector
+        |             |
+        +------+------+
+               |
+               v
+         Prompt Builder
+               |
+               v
+         Provider Layer
+               |
+        +------+------+
+        |             |
+        v             v
+   Mock Provider  LM Studio Provider
+        |             |
+        +------+------+
+               |
+               v
+          AI Response
+               |
+               v
+        Code Proposal
+               |
+               v
+        Code Generator
+               |
+               v
+        Code Validator
+               |
+               v
+        Diff Generator
+               |
+               v
+         User Reviews Diff
+               |
+        +------+------+
+        |             |
+        v             v
+      /reject       /apply
+        |             |
+        v             v
+  Discard Pending  Change Applier
+                   (change_applier.py)
                        |
                        v
-                Safety Checks
+                 Safety Checks
                        |
                        v
-                File Modification
+                 File Modification
                        |
                        v
-               Context Refresh
+                Context Refresh
 ```
 
 The diagram represents the main conceptual components. The exact execution path depends on whether the user requests repository analysis, asks a question, or requests a code change.
@@ -124,9 +124,9 @@ Responsibilities:
 
 - Parse command-line arguments.
 - Start repository analysis.
-- Display the analysis report.
+- Display the analysis report when running outside chat mode.
 - Initialize the selected AI provider when chat mode is enabled.
-- Handle interactive commands such as `/ask`, `/change`, `/apply`, `/reject`, and `/help`.
+- Handle interactive commands such as `/ask`, `/change`, `/apply`, and `/reject`.
 - Display generated responses, diffs, and application results.
 
 ### 3.2. Repository Scanner
@@ -314,6 +314,7 @@ Before writing changes, it performs several checks:
 - Validates the resulting Python file with AST parsing.
 - Checks the expected target identity and complete structural scope, including enclosing functions and classes.
 - Preserves the original line-ending style.
+- Preserves the original file permissions.
 - Writes the result atomically using a temporary file and `os.replace()`.
 
 If a safety check fails, the application is rejected instead of writing the proposed modification.
@@ -357,7 +358,7 @@ This makes it possible to add other providers without redesigning the assistant.
 5. The resolver identifies internal dependencies.
 6. The graph component builds dependency relationships and detects cycles.
 7. The context stores the results.
-8. The report component generates a summary.
+8. The report component generates an analysis summary when running outside chat mode.
 
 ### Question Answering
 

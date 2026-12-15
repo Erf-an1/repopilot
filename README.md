@@ -90,6 +90,13 @@ RepoPilot is organized into modular components:
 | Provider Layer | Connects the application to AI providers |
 | CLI | Provides the command-line interface |
 
+## Documentation
+
+Additional project documentation is available:
+
+- [Architecture Guide](docs/ARCHITECTURE.md) — Explains the system architecture, components, and code modification workflow.
+- [Demo Guide](docs/DEMO.md) — Provides setup instructions and a step-by-step demonstration of RepoPilot's main capabilities.
+
 ## Requirements
 
 - Python 3.11 or newer
@@ -164,6 +171,8 @@ python -m repopilot ./examples --provider mock --chat
 
 The mock provider is useful for testing the application flow without connecting to an actual language model.
 
+When `--chat` is enabled, RepoPilot analyzes the repository and starts the interactive assistant without printing the full analysis report.
+
 ### 3. Use a Local AI Model with LM Studio
 
 To use a local language model:
@@ -197,7 +206,6 @@ Once the assistant starts, the following commands are available:
 | `/change <request>` | Generate a proposed code modification |
 | `/apply` | Apply the pending code change |
 | `/reject` | Discard the pending code change |
-| `/help` | Display available commands |
 | `exit` | Exit the assistant |
 
 You can also enter a question directly without using `/ask`.
@@ -205,15 +213,17 @@ You can also enter a question directly without using `/ask`.
 ### Example: Asking a Question
 
 ```text
-You: /ask Explain how calculate_area works
+You: /ask Which functions call the function add?
 ```
 
-RepoPilot selects relevant repository context and asks the configured AI provider to generate an explanation.
+RepoPilot selects relevant repository context and asks the configured AI provider to identify the functions that call `add`.
 
 ### Example: Generating a Code Proposal
 
+The following request demonstrates modifying an existing function while preserving the other functions and imports:
+
 ```text
-You: /change Add a check that raises ValueError when radius is negative in calculate_area
+You: /change Modify only the existing greet function in main.py. Replace the fixed numbers and fixed choice with user input. Ask the user to enter two numbers, display the four available operations, and ask the user to select one. Call the existing add, sub, mult, or devide function according to the selection. Preserve all existing imports and do not modify any other function or file.
 ```
 
 RepoPilot identifies the target, generates a modification, validates the generated code, and displays a unified diff.
