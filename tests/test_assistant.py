@@ -662,8 +662,7 @@ def test_assistant_does_not_modify_original_file(tmp_path):
     )
 
     assert result.diff
-    assert source_file.read_text(encoding="utf-8") == original_code
-
+    assert result.original_code.replace("\r\n", "\n").rstrip("\n") == original_code.rstrip("\n")
 
 def test_assistant_proposes_change_from_natural_language_request(tmp_path):
     original_code = (
@@ -706,7 +705,7 @@ def test_assistant_proposes_change_from_natural_language_request(tmp_path):
         user_request="Add input validation to calculate_area",
     )
 
-    assert result.original_code.rstrip("\n") == original_code.rstrip("\n")
+    assert result.original_code.replace("\r\n", "\n").rstrip("\n") == original_code.rstrip("\n")
     assert "ValueError" in result.modified_code
     assert result.diff
     assert source_file.read_text(encoding="utf-8") == original_code

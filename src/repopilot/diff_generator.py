@@ -1,5 +1,6 @@
 import difflib
 
+
 def generate_diff(original_code: str, modified_code: str) -> str:
     if not isinstance(original_code, str):
         raise ValueError("Original code must be a string.")

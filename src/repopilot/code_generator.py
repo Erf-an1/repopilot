@@ -3,6 +3,7 @@ import re
 import textwrap
 import difflib
 
+
 class CodeGenerator:
     def __init__(self, provider):
         self.provider = provider

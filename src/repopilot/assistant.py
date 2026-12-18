@@ -17,6 +17,7 @@ from repopilot.target_selector import TargetSelector
 from pathlib import Path
 from repopilot.change_applier import ChangeApplier
 
+
 class RepoPilotAssistant:
     def __init__(self, provider: AIProvider):
         self.provider = provider
@@ -711,8 +712,8 @@ Rules:
                 "The target no longer matches the analyzed repository structure."
             )
 
-        lines = original_content.splitlines()
-        original_code = "\n".join(
+        lines = original_content.splitlines(keepends=True)
+        original_code = "".join(
             lines[start_line - 1:end_line]
         )
 
